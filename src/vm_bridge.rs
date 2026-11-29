@@ -92,14 +92,15 @@ pub fn call(tool: &str, params: Value) -> Result<Value, String> {
     let id;
     let outgoing = {
         let mut s = shared.lock().unwrap();
-        let client = s.client.as_mut().ok_or_else(|| {
-            "Violentmonkey не подключён к мосту. Откройте настройки → MCP → «Открыть подключение» и подтвердите в открывшейся вкладке.".to_string()
-        })?;
-        s.next_id += 1;
-        id = s.next_id;
-        s.replies.insert(id, tx);
-        let text = Message::text(json!({ "type": "call", "id": id, "tool": tool, "params": params }).to_string());
-        client.tx.send(text).map_err(|_| "Violentmonkey отключился".to_string())
+        if s.client.is_none() {
+            Err("Violentmonkey не подключён к мосту. Откройте настройки → Violentmonkey → «Открыть подключение» и подтвердите в открывшейся вкладке.".to_string())
+        } else {
+            s.next_id += 1;
+            id = s.next_id;
+            s.replies.insert(id, tx);
+            let text = Message::text(json!({ "type": "call", "id": id, "tool": tool, "params": params }).to_string());
+            s.client.as_ref().unwrap().tx.send(text).map_err(|_| "Violentmonkey отключился".to_string())
+        }
     };
     outgoing?;
     match rx.recv_timeout(CALL_TIMEOUT) {
@@ -131,7 +132,7 @@ pub fn connected() -> bool {
 }
 
 /// What the connection thread does per incoming text frame. Split out for tests.
-fn handle_text(shared: &Arc<Mutex<Shared>>, text: &str, outgoing: &mpsc::Sender<Message>, hello_seen: &mut bool) -> bool {
+fn handle_text(shared: &Arc<Mutex<Shared>>, text: &str, outgoing: &mpsc::Sender<Message>) -> bool {
     let Ok(msg) = serde_json::from_str::<Value>(text) else { return true };
     match msg.get("type").and_then(Value::as_str) {
         Some("hello") => {
@@ -203,7 +204,6 @@ fn handle_connection(stream: TcpStream, shared: Arc<Mutex<Shared>>) {
         }
     };
     let (out_tx, out_rx) = mpsc::channel::<Message>();
-    let mut hello_seen = false;
     let me = std::thread::current().id();
     loop {
         while let Ok(msg) = out_rx.try_recv() {
@@ -213,7 +213,7 @@ fn handle_connection(stream: TcpStream, shared: Arc<Mutex<Shared>>) {
         }
         match sock.read() {
             Ok(Message::Text(t)) => {
-                if !handle_text(&shared, &t, &out_tx, &mut hello_seen) {
+                if !handle_text(&shared, &t, &out_tx) {
                     return cleanup(&shared, me);
                 }
             }
@@ -241,7 +241,7 @@ fn cleanup(shared: &Arc<Mutex<Shared>>, me: std::thread::ThreadId) {
     }
 }
 
-fn log_handshake(e: &tungstenite::Error) {
+fn log_handshake(e: &tungstenite::handshake::HandshakeError<tungstenite::handshake::server::ServerHandshake<TcpStream>>) {
     crate::logging::write_line(crate::logging::Level::Info, file!(), line!(), &format!("vm bridge handshake failed: {e}"));
 }
 
@@ -263,8 +263,7 @@ mod tests {
     fn hello_with_the_right_token_registers_the_client() {
         let shared = setup("secret");
         let (tx, _rx) = mpsc::channel();
-        let mut hello = false;
-        assert!(handle_text(&shared, r#"{"type":"hello","protocol":1,"token":"secret","client":{"name":"Violentmonkey","version":"2.50.0"},"tools":["scripts_list"]}"#, &tx, &mut hello));
+        assert!(handle_text(&shared, r#"{"type":"hello","protocol":1,"token":"secret","client":{"name":"Violentmonkey","version":"2.50.0"},"tools":["scripts_list"]}"#, &tx));
         let s = shared.lock().unwrap();
         let client = s.client.as_ref().unwrap();
         assert_eq!(client.tools, vec!["scripts_list".to_string()]);
@@ -276,7 +275,7 @@ mod tests {
         let shared = setup("secret");
         let (tx, _rx) = mpsc::channel();
         let mut hello = false;
-        assert!(!handle_text(&shared, r#"{"type":"hello","token":"nope"}"#, &tx, &mut hello));
+        assert!(!handle_text(&shared, r#"{"type":"hello","token":"nope"}"#, &tx));
         assert!(shared.lock().unwrap().client.is_none());
     }
 
@@ -286,13 +285,12 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         shared.lock().unwrap().replies.insert(7, tx);
         let (out, _out_rx) = mpsc::channel();
-        let mut hello = false;
-        assert!(handle_text(&shared, r#"{"type":"result","id":7,"ok":true,"data":{"scripts":[]}}"#, &out, &mut hello));
+        assert!(handle_text(&shared, r#"{"type":"result","id":7,"ok":true,"data":{"scripts":[]}}"#, &out));
         assert_eq!(rx.recv_timeout(Duration::from_secs(1)).unwrap().unwrap(), json!({ "scripts": [] }));
         // An error result lands as an Err with the extension's message.
         let (tx2, rx2) = mpsc::channel();
         shared.lock().unwrap().replies.insert(8, tx2);
-        assert!(handle_text(&shared, r#"{"type":"result","id":8,"ok":false,"error":{"code":404,"message":"Script 8 not found"}}"#, &out, &mut hello));
+        assert!(handle_text(&shared, r#"{"type":"result","id":8,"ok":false,"error":{"code":404,"message":"Script 8 not found"}}"#, &out));
         assert_eq!(rx2.recv_timeout(Duration::from_secs(1)).unwrap().unwrap_err(), "Script 8 not found");
     }
 
@@ -300,8 +298,7 @@ mod tests {
     fn garbage_is_ignored_not_fatal() {
         let shared = setup("t");
         let (out, _rx) = mpsc::channel();
-        let mut hello = false;
-        assert!(handle_text(&shared, "not json at all", &out, &mut hello));
-        assert!(handle_text(&shared, r#"{"type":"who-knows"}"#, &out, &mut hello));
+        assert!(handle_text(&shared, "not json at all", &out));
+        assert!(handle_text(&shared, r#"{"type":"who-knows"}"#, &out));
     }
 }
