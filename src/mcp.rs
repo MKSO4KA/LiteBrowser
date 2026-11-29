@@ -489,7 +489,7 @@ mod tests {
         let calls = seen.lock().unwrap();
         assert_eq!(calls.len(), 1);
         match &calls[0] {
-            Call::VmCall { tool, params } => {
+            Call::Bridge { tool, params } => {
                 assert_eq!(tool, "scripts_list");
                 assert_eq!(params["query"], "dark");
             }

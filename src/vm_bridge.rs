@@ -275,7 +275,6 @@ mod tests {
     fn hello_with_the_wrong_token_closes_the_connection() {
         let shared = setup("secret");
         let (tx, _rx) = mpsc::channel();
-        let mut hello = false;
         assert!(!handle_text(&shared, r#"{"type":"hello","token":"nope"}"#, &tx));
         assert!(shared.lock().unwrap().client.is_none());
     }
