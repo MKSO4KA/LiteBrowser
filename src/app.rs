@@ -3510,7 +3510,7 @@ impl App {
                     Err(e) => reply(&answer, Err(e)),
                 }
             }
-            Call::VmCall { tool, params } => match crate::vm_bridge::call(&tool, params) {
+            Call::Bridge { tool, params } => match crate::vm_bridge::call(&tool, params) {
                 Ok(data) => reply(&answer, Ok(data)),
                 Err(e) => reply(&answer, Err(e)),
             },

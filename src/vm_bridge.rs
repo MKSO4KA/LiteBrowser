@@ -21,6 +21,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 const BASE_PORT: u16 = 29527;
 const PORT_ATTEMPTS: u16 = 10;
 
+#[allow(dead_code)]
 struct Client {
     /// Outgoing `Message`s, consumed by the connection's own thread.
     tx: mpsc::Sender<Message>,

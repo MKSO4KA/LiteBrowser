@@ -29,7 +29,7 @@ pub enum Call {
     ExecuteJs { tab: Option<u64>, script: String },
     Screenshot { tab: Option<u64> },
     /// A passthrough call into the bundled Violentmonkey over its agent bridge.
-    VmCall { tool: String, params: serde_json::Value },
+    Bridge { tool: String, params: serde_json::Value },
 }
 
 /// Runs a [`Call`] and returns its result, or a message explaining why it could not run.
@@ -223,7 +223,7 @@ fn call_tool(params: &Value, dispatch: &Dispatcher) -> Result<Value, (i64, Strin
         name if name.starts_with("vm_") => {
             // The bridge tools pass their arguments through untouched: the extension's own
             // agent protocol validates them and answers with a structured error otherwise.
-            Call::VmCall { tool: name[3..].to_string(), params: args }
+            Call::Bridge { tool: name[3..].to_string(), params: args }
         }
         other => return Err((-32602, format!("unknown tool: {other}"))),
     };
