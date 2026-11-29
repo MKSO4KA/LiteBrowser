@@ -7,12 +7,11 @@
 //! the token, so a random local process can't drive the user's userscripts.
 
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 use serde_json::{json, Value};
-use tungstenite::{Message, WebSocket};
+use tungstenite::Message;
 
 /// How long a `call` waits for the extension's answer. The MCP layer waits longer than this, so
 /// a hung call reports its own reason instead of the generic "browser did not reply in time".
@@ -141,7 +140,7 @@ fn handle_text(shared: &Arc<Mutex<Shared>>, text: &str, outgoing: &mpsc::Sender<
             });
             if !token_ok {
                 // Policy violation: the extension treats 1008 as a final "closed".
-                let _ = outgoing.send(Message::Close(Some(tungstenite::CloseFrame {
+                let _ = outgoing.send(Message::Close(Some(tungstenite::protocol::CloseFrame {
                     code: tungstenite::protocol::frame::coding::CloseCode::Policy,
                     reason: "bad token".into(),
                 })));
@@ -243,7 +242,7 @@ fn cleanup(shared: &Arc<Mutex<Shared>>, me: std::thread::ThreadId) {
 }
 
 fn log_handshake(e: &tungstenite::Error) {
-    crate::log!("vm bridge handshake failed: {e}");
+    crate::logging::write_line(crate::logging::Level::Info, file!(), line!(), &format!("vm bridge handshake failed: {e}"));
 }
 
 #[cfg(test)]

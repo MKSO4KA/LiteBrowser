@@ -353,12 +353,12 @@ fn start_mcp_server() {
     // Config::sanitized only lets IP addresses through.
     let host: std::net::IpAddr = host.parse().unwrap_or(std::net::Ipv4Addr::LOCALHOST.into());
     let token = mcp::generate_token();
-    match vm_bridge::serve(mcp::generate_token()) {
+    match crate::vm_bridge::serve(mcp::generate_token()) {
         Ok(bound) => {
-            log!("Violentmonkey bridge listening on 127.0.0.1:{} ({})", bound.port(), vm_bridge::connect_url().unwrap_or_default());
+            log!("Violentmonkey bridge listening on 127.0.0.1:{} ({})", bound.port(), crate::vm_bridge::connect_url().unwrap_or_default());
             APP.with(|cell| {
                 if let Some(app) = cell.borrow().as_ref() {
-                    app.ui.set_vm_connect_url(vm_bridge::connect_url().unwrap_or_default().into());
+                    app.ui.set_vm_connect_url(crate::vm_bridge::connect_url().unwrap_or_default().into());
                 }
             });
         }
@@ -1164,12 +1164,12 @@ impl App {
             UiEvent::OpenExtensionPage(id) => self.open_extension_page(&id),
             UiEvent::VmOpenConnect => {
                 // Violentmonkey grabs the mcp_connect link itself and asks for approval there.
-                let url = vm_bridge::connect_url().unwrap_or_default();
+                let url = crate::vm_bridge::connect_url().unwrap_or_default();
                 if !url.is_empty() {
                     self.open_new_tab_in_background(&url, false);
                 }
             }
-            UiEvent::VmDisconnect => vm_bridge::disconnect(),
+            UiEvent::VmDisconnect => crate::vm_bridge::disconnect(),
             UiEvent::OpenExtensionsFolder => win::shell_open(&self.paths.extensions_dir()),
             UiEvent::ReloadExtensions => self.sync_extensions(true),
             UiEvent::OpenDataFolder => win::shell_open(&self.paths.root),
@@ -2613,7 +2613,7 @@ impl App {
         // Ticks come every 2 s; a long gap means the UI thread was stuck (or a menu was open, or
         // the PC slept). A stuck window is what Windows grays out or drops from its lists.
         let now = self.now_ms();
-        self.ui.set_vm_connected(vm_bridge::connected());
+        self.ui.set_vm_connected(crate::vm_bridge::connected());
         if self.last_tick_ms > 0 && now - self.last_tick_ms > 10_000 {
             log!("no tick for {} s (UI thread busy, a menu open, or the PC asleep)", (now - self.last_tick_ms) / 1000);
         }
@@ -3510,7 +3510,7 @@ impl App {
                     Err(e) => reply(&answer, Err(e)),
                 }
             }
-            Call::VmCall { tool, params } => match vm_bridge::call(&tool, params) {
+            Call::VmCall { tool, params } => match crate::vm_bridge::call(&tool, params) {
                 Ok(data) => reply(&answer, Ok(data)),
                 Err(e) => reply(&answer, Err(e)),
             },
