@@ -89,7 +89,7 @@ impl Config {
         match std::fs::read_to_string(path) {
             Ok(text) => toml::from_str::<Config>(&text)
                 .map(Config::sanitized)
-                .map_err(|e| format!("config.toml 格式錯誤，已使用預設值：{e}")),
+                .map_err(|e| format!("Ошибка формата config.toml, используются значения по умолчанию: {e}")),
             Err(_) => {
                 let cfg = Config::default();
                 let _ = cfg.save(path);

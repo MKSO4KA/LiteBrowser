@@ -32,7 +32,7 @@ pub struct Bookmark {
     pub url: String,
     #[serde(default)]
     pub added: u64,
-    /// Folder path like "工作/專案"; "" = directly on the bookmarks bar. A folder exists while
+    /// Folder path like "Работа/Проект"; "" = directly on the bookmarks bar. A folder exists while
     /// it holds a bookmark, so there is nothing else to store for it.
     #[serde(default)]
     pub folder: String,
@@ -49,7 +49,7 @@ pub enum FolderEntry {
 
 /// Where imports file what lived outside the source browser's bar. Like Chrome's "Other
 /// bookmarks", the bookmarks bar keeps it at its right end.
-pub const OTHER_FOLDER: &str = "其他書籤";
+pub const OTHER_FOLDER: &str = "Другие закладки";
 
 /// "a / b/" → "a/b".
 fn normalize_folder(folder: &str) -> String {
@@ -324,7 +324,7 @@ pub fn suggestions(
         let is_search = target == search_url.replace("{}", &crate::url_input::encode_query(query.trim()));
         out.push(Suggestion {
             kind: if is_search { SuggestionKind::Search } else { SuggestionKind::Url },
-            title: if is_search { format!("搜尋「{}」", query.trim()) } else { target.clone() },
+            title: if is_search { format!("Искать «{}»", query.trim()) } else { target.clone() },
             url: target,
         });
     } else {
@@ -438,14 +438,14 @@ impl Session {
     }
 }
 
-/// "3 分鐘前" style relative time.
+/// "3 мин. назад" style relative time.
 pub fn relative_time(then: u64, now: u64) -> String {
     let d = now.saturating_sub(then);
     match d {
-        0..=59 => "剛剛".into(),
-        60..=3599 => format!("{} 分鐘前", d / 60),
-        3600..=86_399 => format!("{} 小時前", d / 3600),
-        _ => format!("{} 天前", d / 86_400),
+        0..=59 => "только что".into(),
+        60..=3599 => format!("{} мин. назад", d / 60),
+        3600..=86_399 => format!("{} ч. назад", d / 3600),
+        _ => format!("{} дн. назад", d / 86_400),
     }
 }
 
@@ -480,10 +480,10 @@ mod tests {
         let path = dir.join("b.json");
         let mut b = Bookmarks::load(&path);
         b.toggle("https://a.com", "A");
-        b.update(0, "  Renamed  ", " https://b.com ", " 工作 / 專案/ ");
+        b.update(0, "  Renamed  ", " https://b.com ", " Работа / Проект/ ");
         assert_eq!(b.items()[0].title, "Renamed");
         assert_eq!(b.items()[0].url, "https://b.com");
-        assert_eq!(b.items()[0].folder, "工作/專案");
+        assert_eq!(b.items()[0].folder, "Работа/Проект");
         // An empty title falls back to the URL; an empty URL is rejected.
         b.update(0, "", "https://c.com", "");
         assert_eq!(b.items()[0].title, "https://c.com");
@@ -499,23 +499,23 @@ mod tests {
         let dir = temp_dir("bm-folders");
         let mut b = Bookmarks::load(&dir.join("b.json"));
         b.add("https://a.com", "A", "");
-        b.add("https://w1.com", "W1", "工作");
+        b.add("https://w1.com", "W1", "Работа");
         b.add("https://b.com", "B", "");
-        b.add("https://p.com", "P", "工作/專案");
-        b.add("https://w2.com", "W2", "工作");
-        b.add("https://x.com", "X", "工作區"); // a sibling whose name starts like 工作
+        b.add("https://p.com", "P", "Работа/Проект");
+        b.add("https://w2.com", "W2", "Работа");
+        b.add("https://x.com", "X", "Рабочая"); // a sibling whose name starts like "Рабо"
         use FolderEntry::*;
         assert_eq!(
             b.folder_entries(""),
-            vec![Bookmark(0), Folder("工作".into(), "工作".into()), Bookmark(2), Folder("工作區".into(), "工作區".into())]
+            vec![Bookmark(0), Folder("Работа".into(), "Работа".into()), Bookmark(2), Folder("Рабочая".into(), "Рабочая".into())]
         );
-        assert_eq!(b.folder_entries("工作"), vec![Bookmark(1), Folder("工作/專案".into(), "專案".into()), Bookmark(4)]);
+        assert_eq!(b.folder_entries("Работа"), vec![Bookmark(1), Folder("Работа/Проект".into(), "Проект".into()), Bookmark(4)]);
 
         // Re-importing files a loose bar bookmark into its source folder, and leaves filed ones alone.
-        b.file_if_loose("https://a.com", "其他書籤");
-        b.file_if_loose("https://w1.com", "其他書籤");
-        assert_eq!(b.items()[0].folder, "其他書籤");
-        assert_eq!(b.items()[1].folder, "工作");
+        b.file_if_loose("https://a.com", "Другие закладки");
+        b.file_if_loose("https://w1.com", "Другие закладки");
+        assert_eq!(b.items()[0].folder, "Другие закладки");
+        assert_eq!(b.items()[1].folder, "Работа");
     }
 
     fn titles(b: &Bookmarks) -> Vec<&str> {
@@ -527,25 +527,25 @@ mod tests {
         let dir = temp_dir("bm-reorder");
         let mut b = Bookmarks::load(&dir.join("b.json"));
         b.add("https://a.com", "A", "");
-        b.add("https://w1.com", "W1", "工作");
+        b.add("https://w1.com", "W1", "Работа");
         b.add("https://b.com", "B", "");
-        b.add("https://p.com", "P", "工作/專案");
-        b.add("https://w2.com", "W2", "工作");
+        b.add("https://p.com", "P", "Работа/Проект");
+        b.add("https://w2.com", "W2", "Работа");
         use FolderEntry::*;
-        // Drag 工作 to the bar's end: its three bookmarks go after B, in their own order.
-        let work = Folder("工作".into(), "工作".into());
+        // Drag "Работа" to the bar's end: its three bookmarks go after B, in their own order.
+        let work = Folder("Работа".into(), "Работа".into());
         b.reorder("", &[Bookmark(0), Bookmark(2), work.clone()]);
         assert_eq!(titles(&b), ["A", "B", "W1", "P", "W2"]);
         assert_eq!(b.folder_entries(""), vec![Bookmark(0), Bookmark(1), work]);
 
         // Inside a folder only that folder's places are reused; the bar's bookmarks stay put.
-        b.reorder("工作", &[Folder("工作/專案".into(), "專案".into()), Bookmark(4), Bookmark(2)]);
+        b.reorder("Работа", &[Folder("Работа/Проект".into(), "Проект".into()), Bookmark(4), Bookmark(2)]);
         assert_eq!(titles(&b), ["A", "B", "P", "W2", "W1"]);
 
         // Not a rearrangement of exactly the folder's entries: nothing happens.
         let before = titles(&b).join(",");
         b.reorder("", &[Bookmark(0)]);
-        b.reorder("", &[Bookmark(0), Bookmark(0), Bookmark(1), Folder("工作".into(), "工作".into())]);
+        b.reorder("", &[Bookmark(0), Bookmark(0), Bookmark(1), Folder("Работа".into(), "Работа".into())]);
         assert_eq!(titles(&b).join(","), before);
     }
 
@@ -554,12 +554,12 @@ mod tests {
         let dir = temp_dir("bm-sort");
         let mut b = Bookmarks::load(&dir.join("b.json"));
         b.add("https://z.com", "zeta", "");
-        b.add("https://o.com", "Other", "其他書籤");
+        b.add("https://o.com", "Other", "Другие закладки");
         b.add("https://a.com", "Alpha", "");
-        b.add("https://w.com", "W", "工作");
+        b.add("https://w.com", "W", "Работа");
         b.add("https://b.com", "beta", "");
         b.sort_by_name("");
-        // Folders 其他書籤, 工作 (by code point: 其 U+5176 < 工 U+5DE5), then bookmarks, ignoring case.
+        // Folders "Другие" and "Работа" (by code point), then bookmarks, ignoring case.
         assert_eq!(titles(&b), ["Other", "W", "Alpha", "beta", "zeta"]);
         assert!(b.dirty);
     }
@@ -662,7 +662,7 @@ mod tests {
 
     #[test]
     fn relative_times() {
-        assert_eq!(relative_time(100, 130), "剛剛");
-        assert_eq!(relative_time(0, 7200), "2 小時前");
+        assert_eq!(relative_time(100, 130), "только что");
+        assert_eq!(relative_time(0, 7200), "2 ч. назад");
     }
 }

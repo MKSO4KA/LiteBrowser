@@ -203,7 +203,7 @@ unsafe extern "system" fn subclass_proc(
             }
         },
         // Slint's editing shortcuts only match lower-case letters, and with Caps Lock on winit
-        // reports Ctrl+V as "V", so copy/paste did nothing in every text field (with 注音, Caps
+        // reports Ctrl+V as "V", so copy/paste did nothing in every text field (with IME, Caps
         // Lock is how English gets typed). Hide the toggle while winit reads the key.
         WM_KEYDOWN | WM_KEYUP => unsafe {
             let down = |vk: u16| GetKeyState(vk as i32) < 0;

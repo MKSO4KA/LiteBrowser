@@ -99,7 +99,7 @@ pub fn make_default_browser(exe: &std::path::Path) -> Result<(), String> {
         (&format!(r"{CLIENT_KEY}\DefaultIcon"), "", &icon),
         (&format!(r"{CLIENT_KEY}\shell\open\command"), "", &format!("\"{exe}\"")),
         (&caps, "ApplicationName", "LiteBrowser"),
-        (&caps, "ApplicationDescription", "給記憶體很少的電腦用的輕量瀏覽器"),
+        (&caps, "ApplicationDescription", "Лёгкий браузер для компьютеров с малым объёмом памяти"),
         (&caps, "ApplicationIcon", &icon),
         (&format!(r"{caps}\URLAssociations"), "http", URL_PROGID),
         (&format!(r"{caps}\URLAssociations"), "https", URL_PROGID),
@@ -343,7 +343,7 @@ pub fn open_csv_dialog(owner: HWND) -> Option<PathBuf> {
     use windows::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OPENFILENAMEW};
     unsafe {
         // Double-null-terminated filter: "label\0pattern\0...\0\0".
-        let mut filter: Vec<u16> = "CSV 檔 (*.csv)\0*.csv\0所有檔案 (*.*)\0*.*\0\0".encode_utf16().collect();
+        let mut filter: Vec<u16> = "Файлы CSV (*.csv)\0*.csv\0Все файлы (*.*)\0*.*\0\0".encode_utf16().collect();
         let mut buffer = [0u16; 1024];
         let mut ofn = OPENFILENAMEW {
             lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,

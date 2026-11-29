@@ -28,6 +28,8 @@ pub enum Call {
     PageHtml { tab: Option<u64> },
     ExecuteJs { tab: Option<u64>, script: String },
     Screenshot { tab: Option<u64> },
+    /// A passthrough call into the bundled Violentmonkey over its agent bridge.
+    VmCall { tool: String, params: serde_json::Value },
 }
 
 /// Runs a [`Call`] and returns its result, or a message explaining why it could not run.
@@ -218,6 +220,11 @@ fn call_tool(params: &Value, dispatch: &Dispatcher) -> Result<Value, (i64, Strin
             None => return Ok(tool_error("execute_js needs script")),
         },
         "screenshot" => Call::Screenshot { tab },
+        name if name.starts_with("vm_") => {
+            // The bridge tools pass their arguments through untouched: the extension's own
+            // agent protocol validates them and answers with a structured error otherwise.
+            Call::VmCall { tool: name[3..].to_string(), params: args }
+        }
         other => return Err((-32602, format!("unknown tool: {other}"))),
     };
 
@@ -304,7 +311,52 @@ pub fn tool_definitions() -> Vec<Value> {
             "Capture a PNG screenshot of the tab on screen. Background tabs cannot be captured; activate_tab first.",
             true,
         ),
+        vm_tool("vm_scripts_list", "List the userscripts installed in Violentmonkey (bundled).", json!({
+            "query": { "type": "string", "description": "Filter by name substring (optional)" },
+        }), &[]),
+        vm_tool("vm_scripts_get", "Get one userscript's metadata and full code by id.", json!({
+            "id": { "type": "integer", "description": "Script id from vm_scripts_list" },
+        }), &["id"]),
+        vm_tool("vm_scripts_write", "Create or update a userscript from its code (a full // ==UserScript== block).", json!({
+            "code": { "type": "string", "description": "The userscript source, with its ==UserScript== header" },
+            "id": { "type": "integer", "description": "Existing script id to update (omit to create)" },
+            "enabled": { "type": "boolean", "description": "Enable it right away (default true)" },
+        }), &["code"]),
+        vm_tool("vm_scripts_set_enabled", "Enable or disable a userscript.", json!({
+            "id": { "type": "integer" },
+            "enabled": { "type": "boolean" },
+        }), &["id", "enabled"]),
+        vm_tool("vm_scripts_delete", "Delete a userscript.", json!({
+            "id": { "type": "integer" },
+        }), &["id"]),
+        no_args("vm_tabs_list", "List the tabs Violentmonkey sees, with which are granted to the agent.", false),
+        vm_tool("vm_tab_scripts", "List the userscripts currently injected into a tab's page.", json!({
+            "tabId": { "type": "integer", "description": "Tab id from vm_tabs_list (tabs must be granted in Violentmonkey's settings)" },
+        }), &["tabId"]),
+        vm_tool("vm_tab_reload", "Reload a tab through Violentmonkey (re-runs its scripts).", json!({
+            "tabId": { "type": "integer" },
+        }), &["tabId"]),
+        vm_tool("vm_script_logs", "Get the GM_log entries a userscript wrote in a tab.", json!({
+            "tabId": { "type": "integer" },
+        }), &["tabId"]),
+        vm_tool("vm_scripts_test_match", "Check which URLs a userscript's @match rules would run on.", json!({
+            "code": { "type": "string", "description": "Userscript code to parse" },
+            "url": { "type": "string", "description": "The URL to test" },
+        }), &["code", "url"]),
     ]
+}
+
+/// A Violentmonkey bridge tool: the arguments go to the extension as they are.
+fn vm_tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": required,
+        },
+    })
 }
 
 /// A URL-safe random token for the endpoint path.
@@ -424,6 +476,25 @@ mod tests {
         assert_eq!(shot["result"]["content"][0]["type"], "image");
         assert_eq!(shot["result"]["content"][0]["mimeType"], "image/png");
         assert_eq!(shot["result"]["content"][0]["data"], "aGk=");
+    }
+
+    #[test]
+    fn vm_tools_pass_through_to_the_bridge_call() {
+        let (dispatch, seen) = recorder();
+        let msg = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                "params": { "name": "vm_scripts_list", "arguments": { "query": "dark" } } });
+        let reply = handle_message(&msg, &dispatch).unwrap();
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(text).unwrap(), json!({ "ok": true }));
+        let calls = seen.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        match &calls[0] {
+            Call::VmCall { tool, params } => {
+                assert_eq!(tool, "scripts_list");
+                assert_eq!(params["query"], "dark");
+            }
+            other => panic!("wrong call: {other:?}"),
+        }
     }
 
     #[test]

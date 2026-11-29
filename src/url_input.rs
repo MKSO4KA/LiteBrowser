@@ -119,7 +119,7 @@ pub fn host_of(url: &str) -> Option<String> {
 }
 
 /// The search box's placeholder, naming the engine `search_url` points at like Chrome's
-/// "搜尋 Google 或輸入網址". An engine we don't know by name is left unnamed.
+/// "Поиск в Google или введите адрес". An engine we don't know by name is left unnamed.
 pub fn search_hint(search_url: &str) -> String {
     const ENGINES: &[(&str, &str)] =
         &[("google", "Google"), ("bing", "Bing"), ("duckduckgo", "DuckDuckGo"), ("yahoo", "Yahoo"), ("ecosia", "Ecosia")];
@@ -127,8 +127,8 @@ pub fn search_hint(search_url: &str) -> String {
     // The engine is the label before the public suffix: www.google.com.tw → google.
     let name = ENGINES.iter().find(|(label, _)| host.split('.').any(|part| part == *label)).map(|e| e.1);
     match name {
-        Some(name) => format!("搜尋 {name} 或輸入網址"),
-        None => "搜尋或輸入網址".into(),
+        Some(name) => format!("Поиск в {name} или введите адрес"),
+        None => "Поиск или введите адрес".into(),
     }
 }
 
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(url("rust slint"), "https://www.google.com/search?q=rust+slint");
         assert_eq!(url("hello"), "https://www.google.com/search?q=hello");
         assert_eq!(url("1.5"), "https://www.google.com/search?q=1.5");
-        assert_eq!(url("記憶體"), "https://www.google.com/search?q=%E8%A8%98%E6%86%B6%E9%AB%94");
+        assert_eq!(url("память"), "https://www.google.com/search?q=%D0%BF%D0%B0%D0%BC%D1%8F%D1%82%D1%8C");
         assert_eq!(url("what is a.b c"), "https://www.google.com/search?q=what+is+a.b+c");
     }
 
@@ -187,7 +187,7 @@ mod tests {
     fn windows_paths_open_as_files() {
         // A PDF opened from Explorer arrives as a bare path; searching Google for it is useless.
         assert_eq!(url(r"C:\Users\ricky\Downloads\a.pdf"), "file:///C:/Users/ricky/Downloads/a.pdf");
-        assert_eq!(url(r#""D:\報告 2026\q#3.pdf""#), "file:///D:/報告%202026/q%233.pdf");
+        assert_eq!(url(r#""D:\Отчёт 2026\q#3.pdf""#), "file:///D:/Отчёт%202026/q%233.pdf");
         assert_eq!(url("C:/tmp/a.html"), "file:///C:/tmp/a.html");
         assert_eq!(url(r"\\nas\share\a.pdf"), "file://nas/share/a.pdf");
         // Not paths: a drive letter alone, and a host:port.
@@ -212,12 +212,12 @@ mod tests {
 
     #[test]
     fn search_hint_names_known_engines_only() {
-        assert_eq!(search_hint(S), "搜尋 Google 或輸入網址");
-        assert_eq!(search_hint("https://www.google.com.tw/search?q={}"), "搜尋 Google 或輸入網址");
-        assert_eq!(search_hint("https://duckduckgo.com/?q={}"), "搜尋 DuckDuckGo 或輸入網址");
+        assert_eq!(search_hint(S), "Поиск в Google или введите адрес");
+        assert_eq!(search_hint("https://www.google.com.tw/search?q={}"), "Поиск в Google или введите адрес");
+        assert_eq!(search_hint("https://duckduckgo.com/?q={}"), "Поиск в DuckDuckGo или введите адрес");
         // A host that merely contains a name is not that engine.
-        assert_eq!(search_hint("https://notgoogle.example/?q={}"), "搜尋或輸入網址");
-        assert_eq!(search_hint("https://search.internal.corp/?q={}"), "搜尋或輸入網址");
+        assert_eq!(search_hint("https://notgoogle.example/?q={}"), "Поиск или введите адрес");
+        assert_eq!(search_hint("https://search.internal.corp/?q={}"), "Поиск или введите адрес");
     }
 
     #[test]

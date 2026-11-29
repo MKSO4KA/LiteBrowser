@@ -105,13 +105,13 @@ pub fn apply_staged(data_dir: &Path, exe: &Path) -> Applied {
         Ok(meta) if meta.len() > 1024 => {}
         _ => {
             let _ = std::fs::remove_file(&staged);
-            return Applied::Failed("下載的檔案不完整，已丟棄".into());
+            return Applied::Failed("Скачанный файл неполный — отброшен".into());
         }
     }
 
     let retired = retired_exe(exe);
     if let Err(e) = std::fs::rename(exe, &retired) {
-        return Applied::Failed(format!("無法移開舊版：{e}"));
+        return Applied::Failed(format!("Не удалось убрать старую версию: {e}"));
     }
     match std::fs::rename(&staged, exe).or_else(|_| std::fs::copy(&staged, exe).map(|_| ())) {
         Ok(()) => {
@@ -121,7 +121,7 @@ pub fn apply_staged(data_dir: &Path, exe: &Path) -> Applied {
         Err(e) => {
             // Put the old one back so the browser still starts.
             let _ = std::fs::rename(&retired, exe);
-            Applied::Failed(format!("無法安裝新版：{e}"))
+            Applied::Failed(format!("Не удалось установить новую версию: {e}"))
         }
     }
 }
@@ -132,13 +132,13 @@ pub fn download(release: &Available, data_dir: &Path) -> Result<(), String> {
     // 200 MB is far more than the real binary and still bounded.
     let bytes = crate::net::get(&release.exe_url, "application/octet-stream", 200 * 1024 * 1024)?;
     if bytes.len() < 1024 || &bytes[..2] != b"MZ" {
-        return Err("下載的檔案不是 Windows 執行檔".into());
+        return Err("Скачанный файл — не исполняемый файл Windows".into());
     }
     let staged = staged_exe(data_dir);
     if let Some(parent) = staged.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("無法建立更新資料夾：{e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| format!("Не удалось создать папку обновления: {e}"))?;
     }
-    crate::paths::write_atomic(&staged, &bytes).map_err(|e| format!("無法寫入更新檔：{e}"))
+    crate::paths::write_atomic(&staged, &bytes).map_err(|e| format!("Не удалось записать файл обновления: {e}"))
 }
 
 /// Asks GitHub whether there is a newer release. Windows-only: it needs WinHTTP.

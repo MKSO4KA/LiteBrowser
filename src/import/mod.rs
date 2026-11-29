@@ -44,7 +44,7 @@ impl BrowserKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub kind: BrowserKind,
-    /// Display name of the profile ("Default", "工作", …).
+    /// Display name of the profile ("Default", "Работа", …).
     pub name: String,
     /// The profile folder (Chromium: `User Data\Default`; Firefox: the profile directory).
     pub dir: PathBuf,
@@ -60,7 +60,7 @@ impl Profile {
 pub struct ImportedBookmark {
     pub title: String,
     pub url: String,
-    /// "" = top level; otherwise a path like "書籤列/工作".
+    /// "" = top level; otherwise a path like "Bookmarks bar/Работа".
     pub folder: String,
 }
 
@@ -148,11 +148,11 @@ pub fn detect_profiles(local_appdata: &Path, roaming_appdata: &Path) -> Vec<Prof
 /// Copies a database to a scratch folder so it can be read while the browser holds a lock on it.
 pub(crate) fn copy_db(src: &Path, scratch: &Path, name: &str) -> Result<PathBuf, String> {
     if !src.is_file() {
-        return Err(format!("找不到 {}", src.display()));
+        return Err(format!("Не найдено: {}", src.display()));
     }
     std::fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
     let dst = scratch.join(name);
-    std::fs::copy(src, &dst).map_err(|e| format!("無法讀取 {}（請先關閉該瀏覽器）：{e}", src.display()))?;
+    std::fs::copy(src, &dst).map_err(|e| format!("Не удалось прочитать {} (закройте этот браузер): {e}", src.display()))?;
     for suffix in ["-wal", "-journal"] {
         let side = PathBuf::from(format!("{}{suffix}", src.display()));
         let side_dst = PathBuf::from(format!("{}{suffix}", dst.display()));
@@ -165,7 +165,7 @@ pub(crate) fn copy_db(src: &Path, scratch: &Path, name: &str) -> Result<PathBuf,
 }
 
 pub(crate) fn open_db(path: &Path) -> Result<rusqlite::Connection, String> {
-    rusqlite::Connection::open(path).map_err(|e| format!("無法開啟 {}：{e}", path.display()))
+    rusqlite::Connection::open(path).map_err(|e| format!("Не удалось открыть {}: {e}", path.display()))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -245,7 +245,7 @@ mod tests {
         std::fs::write(chrome.join("Profile 2/History"), "").unwrap();
         std::fs::write(
             chrome.join("Local State"),
-            r#"{"profile":{"info_cache":{"Default":{"name":"個人"},"Profile 2":{"name":"工作"}}}}"#,
+            r#"{"profile":{"info_cache":{"Default":{"name":"Личный"},"Profile 2":{"name":"Работа"}}}}"#,
         )
         .unwrap();
         let ff = roaming.join("Mozilla/Firefox");
@@ -260,7 +260,7 @@ mod tests {
         let labels: Vec<String> = detect_profiles(&local, &roaming).iter().map(Profile::label).collect();
         assert_eq!(
             labels,
-            vec!["Google Chrome（個人）", "Google Chrome（工作）", "Mozilla Firefox（default-release）"]
+            vec!["Google Chrome（Личный）", "Google Chrome（Работа）", "Mozilla Firefox（default-release）"]
         );
     }
 }

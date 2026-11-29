@@ -80,7 +80,7 @@ pub fn read(profile: &Profile, what: Selection, scratch: &Path) -> ImportData {
 }
 
 fn read_bookmarks(conn: &rusqlite::Connection) -> Result<Vec<ImportedBookmark>, String> {
-    let err = |e: rusqlite::Error| format!("讀取書籤失敗：{e}");
+    let err = |e: rusqlite::Error| format!("Не удалось прочитать закладки: {e}");
     // moz_bookmarks.type 2 = folder: id → (parent, title, guid), to spell out full folder paths.
     let mut stmt = conn.prepare("SELECT id, parent, title, guid FROM moz_bookmarks WHERE type = 2").map_err(err)?;
     let folders: HashMap<i64, (i64, String, String)> = stmt
@@ -118,7 +118,7 @@ fn folder_path(folders: &HashMap<i64, (i64, String, String)>, mut id: i64) -> St
         match guid.as_str() {
             "toolbar_____" | "root________" => break,
             "menu________" => {
-                names.push("書籤選單".to_string());
+                names.push("Меню закладок".to_string());
                 break;
             }
             "unfiled_____" => {
@@ -126,7 +126,7 @@ fn folder_path(folders: &HashMap<i64, (i64, String, String)>, mut id: i64) -> St
                 break;
             }
             "mobile______" => {
-                names.push("行動裝置書籤".to_string());
+                names.push("Закладки с мобильных устройств".to_string());
                 break;
             }
             _ => names.push(title.replace('/', "／")),
@@ -143,7 +143,7 @@ fn read_history(conn: &rusqlite::Connection) -> Result<Vec<ImportedVisit>, Strin
             "SELECT url, title, visit_count, last_visit_date FROM moz_places \
              WHERE url LIKE 'http%' AND visit_count > 0 ORDER BY last_visit_date DESC LIMIT 20000",
         )
-        .map_err(|e| format!("讀取歷史紀錄失敗：{e}"))?;
+        .map_err(|e| format!("Не удалось прочитать историю: {e}"))?;
     let rows = stmt
         .query_map([], |row| {
             let url: String = row.get(0)?;
@@ -158,7 +158,7 @@ fn read_history(conn: &rusqlite::Connection) -> Result<Vec<ImportedVisit>, Strin
                 last_visit: micros.map(|m| (m / 1_000_000).max(0) as u64).unwrap_or(0),
             })
         })
-        .map_err(|e| format!("讀取歷史紀錄失敗：{e}"))?;
+        .map_err(|e| format!("Не удалось прочитать историю: {e}"))?;
     Ok(rows.filter_map(Result::ok).collect())
 }
 
@@ -179,7 +179,7 @@ mod tests {
              INSERT INTO moz_bookmarks VALUES(1,2,NULL,0,0,'','root________');
              INSERT INTO moz_bookmarks VALUES(2,2,NULL,1,0,'menu','menu________');
              INSERT INTO moz_bookmarks VALUES(3,2,NULL,1,1,'toolbar','toolbar_____');
-             INSERT INTO moz_bookmarks VALUES(100,2,NULL,3,0,'工作','f-work');
+             INSERT INTO moz_bookmarks VALUES(100,2,NULL,3,0,'Работа','f-work');
              INSERT INTO moz_bookmarks VALUES(103,2,NULL,2,0,'Mozilla Firefox','f-moz');
              INSERT INTO moz_bookmarks VALUES(101,1,10,100,0,'ClickUp','b-1');
              INSERT INTO moz_bookmarks VALUES(102,1,1,3,1,'A','b-2');
@@ -201,9 +201,9 @@ mod tests {
 
         // Full paths: the toolbar is the bar itself, the menu root becomes a named folder.
         let folder = |url: &str| data.bookmarks.iter().find(|b| b.url == url).unwrap().folder.clone();
-        assert_eq!(folder("https://clickup.com"), "工作");
+        assert_eq!(folder("https://clickup.com"), "Работа");
         assert_eq!(folder("https://a.com"), "");
-        assert_eq!(folder("https://support.mozilla.org/"), "書籤選單/Mozilla Firefox");
+        assert_eq!(folder("https://support.mozilla.org/"), "Меню закладок/Mozilla Firefox");
 
         // Only visited pages (visit_count > 0) appear in history, newest first.
         let urls: Vec<&str> = data.history.iter().map(|v| v.url.as_str()).collect();
@@ -217,11 +217,11 @@ mod tests {
         std::fs::write(dir.join("Profiles/x.default/places.sqlite"), "").unwrap();
         std::fs::write(
             dir.join("profiles.ini"),
-            "[Profile0]\nName=我的\nIsRelative=1\nPath=Profiles/x.default\n\n[Install123]\nDefault=Profiles/x.default\n",
+            "[Profile0]\nName=Мой\nIsRelative=1\nPath=Profiles/x.default\n\n[Install123]\nDefault=Profiles/x.default\n",
         )
         .unwrap();
         let profiles = profiles(&dir);
         assert_eq!(profiles.len(), 1);
-        assert_eq!(profiles[0].name, "我的");
+        assert_eq!(profiles[0].name, "Мой");
     }
 }

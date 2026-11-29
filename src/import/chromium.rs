@@ -78,16 +78,16 @@ pub fn read_bookmarks(path: &Path) -> Result<Vec<ImportedBookmark>, String> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("無法讀取書籤：{e}"))?;
-    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("書籤格式錯誤：{e}"))?;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Не удалось прочитать закладки: {e}"))?;
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("Неверный формат закладок: {e}"))?;
     let mut out = Vec::new();
     if let Some(roots) = json.get("roots").and_then(|v| v.as_object()) {
-        // "書籤列" keeps items at the top level; other roots become named folders.
+        // "Bookmarks bar" keeps items at the top level; other roots become named folders.
         for (root_key, node) in roots {
             let top = match root_key.as_str() {
                 "bookmark_bar" => String::new(),
                 "other" => crate::storage::OTHER_FOLDER.to_string(),
-                "synced" => "行動裝置書籤".to_string(),
+                "synced" => "Закладки с мобильных устройств".to_string(),
                 _ => continue,
             };
             // The root node itself is a folder ("Bookmarks bar"); its name is not part of the path,
@@ -132,7 +132,7 @@ fn read_history(path: &Path, scratch: &Path) -> Result<Vec<ImportedVisit>, Strin
             "SELECT url, title, visit_count, last_visit_time FROM urls \
              WHERE hidden = 0 AND url LIKE 'http%' ORDER BY last_visit_time DESC LIMIT 20000",
         )
-        .map_err(|e| format!("讀取歷史紀錄失敗：{e}"))?;
+        .map_err(|e| format!("Не удалось прочитать историю: {e}"))?;
     let rows = stmt
         .query_map([], |row| {
             let url: String = row.get(0)?;
@@ -141,7 +141,7 @@ fn read_history(path: &Path, scratch: &Path) -> Result<Vec<ImportedVisit>, Strin
             let ts: i64 = row.get(3)?;
             Ok(ImportedVisit { url, title, visits: visits.max(0) as u32, last_visit: chromium_time(ts) })
         })
-        .map_err(|e| format!("讀取歷史紀錄失敗：{e}"))?;
+        .map_err(|e| format!("Не удалось прочитать историю: {e}"))?;
     Ok(rows.filter_map(Result::ok).collect())
 }
 
@@ -158,13 +158,13 @@ mod tests {
     #[test]
     fn parses_nested_bookmarks() {
         let json = r#"{"roots":{
-            "bookmark_bar":{"type":"folder","name":"書籤列","children":[
+            "bookmark_bar":{"type":"folder","name":"Bookmarks bar","children":[
                 {"type":"url","name":"GitHub","url":"https://github.com"},
-                {"type":"folder","name":"工作","children":[
+                {"type":"folder","name":"Работа","children":[
                     {"type":"url","name":"ClickUp","url":"https://app.clickup.com"}
                 ]}
             ]},
-            "other":{"type":"folder","name":"其他","children":[
+            "other":{"type":"folder","name":"Other","children":[
                 {"type":"url","name":"Blog","url":"https://blog.example"}
             ]},
             "synced":{"type":"folder","name":"mobile","children":[]}
@@ -176,11 +176,11 @@ mod tests {
         b.sort_by(|a, c| a.url.cmp(&c.url));
         assert_eq!(b.len(), 3);
         let clickup = b.iter().find(|x| x.url == "https://app.clickup.com").unwrap();
-        assert_eq!(clickup.folder, "工作");
+        assert_eq!(clickup.folder, "Работа");
         let github = b.iter().find(|x| x.url == "https://github.com").unwrap();
         assert_eq!(github.folder, "");
         let blog = b.iter().find(|x| x.url == "https://blog.example").unwrap();
-        assert_eq!(blog.folder, "其他書籤");
+        assert_eq!(blog.folder, "Другие закладки");
     }
 
     #[test]
