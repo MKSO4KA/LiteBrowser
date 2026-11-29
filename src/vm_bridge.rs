@@ -89,7 +89,7 @@ pub fn connect_url() -> Option<String> {
 pub fn call(tool: &str, params: Value) -> Result<Value, String> {
     let shared = SHARED.get().ok_or("Мост Violentmonkey ещё не запущен")?;
     let (tx, rx) = mpsc::channel();
-    let id;
+    let mut id = 0;
     let outgoing = {
         let mut s = shared.lock().unwrap();
         if s.client.is_none() {
@@ -241,7 +241,7 @@ fn cleanup(shared: &Arc<Mutex<Shared>>, me: std::thread::ThreadId) {
     }
 }
 
-fn log_handshake(e: &tungstenite::handshake::HandshakeError<tungstenite::handshake::server::ServerHandshake<TcpStream>>) {
+fn log_handshake(e: impl std::fmt::Display) {
     crate::logging::write_line(crate::logging::Level::Info, file!(), line!(), &format!("vm bridge handshake failed: {e}"));
 }
 
