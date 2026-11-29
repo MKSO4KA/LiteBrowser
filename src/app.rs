@@ -1529,15 +1529,19 @@ impl App {
     /// way Chrome opens an extension's popup as a full page. The id comes from the extensions
     /// page's list.
     fn open_extension_page(&mut self, id: &str) {
-        // The extensions page knows only the id, so the path is picked by folder name instead of
-        // reading each manifest (add_extension reports the folder, the list reports the id).
-        // Violentmonkey, bundled, is the one that matters here: its dashboard is options/index.html.
-        let path = if self.installed_extensions.get(crx::VIOLENTMONKEY_ID).is_some_and(|ext| ext == id) {
-            "options/index.html#settings"
-        } else {
-            ""
-        };
-        let url = format!("chrome-extension://{id}/{path}");
+        // The list reports ids, the folders on disk hold the manifests, so map the id back to
+        // its folder and read the page path from there. Without an options page there is no
+        // panel to open, which the button on the extensions page hides (`has_panel`).
+        let folder = self
+            .installed_extensions
+            .iter()
+            .find(|(_, ext)| ext.as_str() == id)
+            .map(|(folder, _)| folder.clone());
+        let page = folder
+            .as_deref()
+            .and_then(|folder| crx::options_page(&self.paths.extensions_dir().join(folder)));
+        let Some(page) = page else { return };
+        let url = format!("chrome-extension://{id}/{page}");
         let at = self.tabs.len();
         let idx = self.insert_tab(at, url, String::new(), None);
         self.activate(idx);
@@ -2467,7 +2471,16 @@ impl App {
                 }
                 self.models.extensions.set_vec(
                     list.into_iter()
-                        .map(|e| ExtensionData { id: e.id.into(), name: e.name.into(), enabled: e.enabled, has_panel: true })
+                        .map(|e| {
+            // The panel button only shows for extensions that have a page to open.
+            let has_panel = self
+                .installed_extensions
+                .iter()
+                .find(|(_, ext)| ext.as_str() == e.id)
+                .and_then(|(folder, _)| crx::options_page(&self.paths.extensions_dir().join(folder)))
+                .is_some();
+            ExtensionData { id: e.id.into(), name: e.name.into(), enabled: e.enabled, has_panel }
+        })
                         .collect::<Vec<_>>(),
                 );
             }

@@ -16,7 +16,6 @@ mod storage;
 mod tabs;
 mod update;
 mod url_input;
-#[cfg(windows)]
 mod vm_bridge;
 
 #[cfg(windows)]

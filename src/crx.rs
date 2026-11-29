@@ -213,6 +213,16 @@ pub fn manifest_name(dir: &Path) -> Option<String> {
     None
 }
 
+/// The extension's own management page, as `options_ui` names it ("options/index.html#settings"
+/// for Violentmonkey), so a "Панель" button can open the dashboard in a tab. `None` when the
+/// extension has no options page or refuses one in a tab.
+pub fn options_page(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let page = manifest.get("options_ui")?.get("page")?.as_str()?.to_string();
+    (!page.is_empty()).then_some(page)
+}
+
 /// Downloads an extension from the first of `stores` that has it and unpacks it under
 /// `extensions_dir`, returning its folder name. Windows-only: it needs WinHTTP.
 #[cfg(windows)]
@@ -414,6 +424,24 @@ mod tests {
         let dir = scratch("nomanifest");
         let archive = zip_of(&[("readme.txt", "hello")]);
         assert!(unpack(&archive, &dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn options_page_comes_from_the_manifest() {
+        let dir = scratch("options");
+        let archive = zip_of(&[
+            ("manifest.json", r#"{"name":"x","options_ui":{"page":"options/index.html#settings","open_in_tab":true}}"#),
+            ("options/index.html", "<html></html>"),
+        ]);
+        unpack(&archive, &dir).unwrap();
+        assert_eq!(options_page(&dir).as_deref(), Some("options/index.html#settings"));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let dir = scratch("nooptions");
+        let archive = zip_of(&[("manifest.json", r#"{"name":"x"}"#)]);
+        unpack(&archive, &dir).unwrap();
+        assert_eq!(options_page(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

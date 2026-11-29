@@ -302,3 +302,4 @@ mod tests {
         assert!(handle_text(&shared, r#"{"type":"who-knows"}"#, &out));
     }
 }
+
