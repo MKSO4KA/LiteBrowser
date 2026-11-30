@@ -270,14 +270,17 @@ pub fn manifest_name(dir: &Path) -> Option<String> {
     None
 }
 
-/// The extension's own management page, as `options_ui` names it ("options/index.html#settings"
-/// for Violentmonkey), so a "Панель" button can open the dashboard in a tab. `None` when the
-/// extension has no options page or refuses one in a tab.
+/// The extension's own management page, as `options_ui` names it, so a "Панель" button can open it
+/// in a tab. `None` when the extension has no options page.
+///
+/// The fragment is dropped on purpose: Violentmonkey names `options/index.html#settings`, which
+/// opens its settings tab, while the panel a user expects is the script list at the bare page.
 pub fn options_page(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
     let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
     let page = manifest.get("options_ui")?.get("page")?.as_str()?.to_string();
-    (!page.is_empty()).then_some(page)
+    let page = page.split('#').next().unwrap_or_default();
+    (!page.is_empty()).then(|| page.to_string())
 }
 
 /// Downloads an extension from the first of `stores` that has it and unpacks it under
@@ -492,7 +495,8 @@ mod tests {
             ("options/index.html", "<html></html>"),
         ]);
         unpack(&archive, &dir).unwrap();
-        assert_eq!(options_page(&dir).as_deref(), Some("options/index.html#settings"));
+        // The fragment names the settings tab; the panel a user wants is the bare page.
+        assert_eq!(options_page(&dir).as_deref(), Some("options/index.html"));
         let _ = std::fs::remove_dir_all(&dir);
 
         let dir = scratch("nooptions");

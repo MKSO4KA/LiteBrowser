@@ -2,6 +2,8 @@
 // usefully, an extension's service worker (WebView2 has no extension inspector of its own).
 //
 // usage: node tools/cdp-eval.js <url-substring> <file-with-expression>
+//        prefix the substring with `=` to match a target's URL exactly, which is how to tell a
+//        dashboard (`…/options/index.html`) from its settings tab (`…#settings/mcp`).
 //
 // `Runtime.evaluate` is used with awaitPromise, so the expression may be an async IIFE.
 const fs = require('node:fs');
@@ -22,10 +24,12 @@ const listTargets = async () => (await (await fetch(`http://127.0.0.1:${port}/js
 
 /** A service worker goes idle within seconds, so wait for it instead of racing it. */
 async function findTarget(seconds) {
+  const exact = match.startsWith('=');
+  const wanted = exact ? match.slice(1) : match;
   let targets = [];
   for (let i = 0; i < seconds * 4; i++) {
     targets = await listTargets();
-    const found = targets.find((t) => (t.url || '').includes(match));
+    const found = targets.find((t) => (exact ? t.url === wanted : (t.url || '').includes(wanted)));
     if (found) return found;
     await new Promise((r) => setTimeout(r, 250));
   }

@@ -130,7 +130,10 @@ remote это апстримный проект Violentmonkey, — поэтом�
 1. **Установка Violentmonkey**: при первом запуске в `%LOCALAPPDATA%\LiteBrowser\extensions\`
    появляется папка `jinjaccalgkegednnccohejagnlnfdag`, на странице расширений видно
    «Violentmonkey» с кнопкой «Панель».
-2. **Панель**: кнопка «Панель» открывает вкладку `chrome-extension://<id>/options/index.html#settings`
+2. **Панель**: кнопка «Панель» открывает вкладку `chrome-extension://<id>/options/index.html` — родной
+   дашборд VM (список скриптов, редактор, «Settings | Backup», «Recycle Bin», установка из
+   OpenUserJS/GreasyFork). `crx::options_page` **отбрасывает фрагмент** из `options_ui.page`:
+   манифест VM объявляет `options/index.html#settings`, и с ним кнопка вела в настройки, а не в панель.
    — дашборд со скриптами. Если открылась пустая/ошибка — смотреть, что WebView2 вообще
    разрешает `chrome-extension://` URL в обычной вкладке (в Chrome работает; в WebView2
    должен, но не проверено). Запасной вариант: открывать через `execute_js` на любой странице

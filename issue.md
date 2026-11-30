@@ -52,6 +52,13 @@ DOM-событию отдаёт ему код, он пересылает его 
 (`vm-token.txt`); вшитая сборка помечается `build-id.txt` (хеш файлов), поэтому пересборка форка
 доезжает до установленной копии, а пользовательские скрипты при переустановке сохраняются.
 
+**Панель Violentmonkey** (`chrome-extension://<id>/options/index.html`) — родной дашборд со списком
+скриптов, редактором (CodeMirror, Save/Save & Close), переключателями включения, «Settings |
+Backup», «About», «Recycle Bin» и установкой из OpenUserJS/GreasyFork — открывается и работает.
+Кнопка «Панель» в LiteBrowser ведёт именно в дашборд: `crx::options_page` отбрасывает фрагмент
+`#settings`, объявленный в `options_ui.page` манифеста. Ссылка на страницу расширения в самой
+панели в WebView2 ведёт на `litebrowser://extensions`: `chrome://extensions` здесь не грузится.
+
 ## Как пользоваться
 
 1. Запустить `lite-browser.exe` — расширение ставится само.
