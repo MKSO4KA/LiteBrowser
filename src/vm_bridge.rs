@@ -158,16 +158,20 @@ fn handle_text(shared: &Arc<Mutex<Shared>>, text: &str, outgoing: &mpsc::Sender<
                     c.get("version")?.as_str()?
                 ))
             }).unwrap_or_else(|| "Violentmonkey".to_string());
-            let (tx, rx) = mpsc::channel();
             if let Ok(ready) = serde_json::to_string(&json!({ "type": "ready" })) {
                 let _ = outgoing.send(Message::text(ready));
             }
             let mut s = shared.lock().unwrap();
             // A previous connection's slot dies with its thread; drop it so replies to the old
             // calls fail instead of hanging.
-            s.client = Some(Client { tx, thread: std::thread::current().id(), tools, info });
-            // The reader side is consumed by this connection's own send loop.
-            std::mem::forget(rx);
+            // The client writes into this connection's own queue: its thread is the one that puts
+            // frames on the socket, so a channel of its own would never be read.
+            s.client = Some(Client {
+                tx: outgoing.clone(),
+                thread: std::thread::current().id(),
+                tools,
+                info,
+            });
             true
         }
         Some("result") => {
@@ -277,6 +281,26 @@ mod tests {
         let (tx, _rx) = mpsc::channel();
         assert!(!handle_text(&shared, r#"{"type":"hello","token":"nope"}"#, &tx));
         assert!(shared.lock().unwrap().client.is_none());
+    }
+
+    #[test]
+    fn the_registered_client_sends_through_the_connection_queue() {
+        let shared = setup("secret");
+        let (tx, rx) = mpsc::channel();
+        assert!(handle_text(&shared, r#"{"type":"hello","token":"secret"}"#, &tx));
+        let client_tx = {
+            let s = shared.lock().unwrap();
+            s.client.as_ref().unwrap().tx.clone()
+        };
+        // `ready` goes out first; the call must follow on the same queue, which is the only one
+        // the connection thread reads.
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(1)), Ok(Message::Text(_))), "ready");
+        drop(tx);
+        client_tx.send(Message::text(r#"{"type":"call","id":1,"tool":"scripts_list"}"#.to_string())).unwrap();
+        let Ok(Message::Text(text)) = rx.recv_timeout(Duration::from_secs(1)) else {
+            panic!("the call never reached the connection's queue");
+        };
+        assert!(text.contains("scripts_list"), "{text}");
     }
 
     #[test]

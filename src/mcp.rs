@@ -373,6 +373,25 @@ pub fn generate_token() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The endpoint token, kept in `path` across runs: a client was configured with the URL once, and
+/// a token that changed on every restart would make that configuration stale each time.
+/// A missing or damaged file means a fresh token, written back for the next start.
+pub fn load_or_create_token(path: &std::path::Path) -> String {
+    if let Some(token) = std::fs::read_to_string(path).ok().map(|text| text.trim().to_string()) {
+        if is_token(&token) {
+            return token;
+        }
+    }
+    let token = generate_token();
+    let _ = crate::paths::write_atomic(path, token.as_bytes());
+    token
+}
+
+/// What the endpoint path accepts: the 32 hex digits [`generate_token`] writes.
+fn is_token(text: &str) -> bool {
+    text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,6 +532,25 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(a.len(), 32);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn the_endpoint_token_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("lb-mcp-token-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("mcp-token.txt");
+
+        let first = load_or_create_token(&file);
+        assert!(is_token(&first), "{first}");
+        assert_eq!(load_or_create_token(&file), first, "the same token comes back");
+        // A damaged file must not lock a client out of the endpoint forever.
+        std::fs::write(&file, "not a token").unwrap();
+        let replaced = load_or_create_token(&file);
+        assert!(is_token(&replaced), "{replaced}");
+        assert_eq!(load_or_create_token(&file), replaced);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

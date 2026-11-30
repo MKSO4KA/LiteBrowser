@@ -11,10 +11,11 @@
 
 1. **Русификация** — все строки `ui/app.slint` и `src/*.rs` переведены на русский.
    Юнит-тесты переписаны под русские строки (например `storage::relative_time` → «3 мин. назад»).
-2. **Violentmonkey из коробки** — при первом запуске браузер сам скачивает
-   `Violentmonkey-mv2.crx` с GitHub-релиза (`crx::install_violentmonkey`, константы
-   `VIOLENTMONKEY_ID = "jinjaccalgkegednnccohejagnlnfdag"`, `VIOLENTMONKEY_URL`) и ставит
-   через обычный `add_extension`. Это реальное расширение, ничего не портировано.
+2. **Violentmonkey из коробки** — при первом запуске браузер распаковывает **свою сборку**
+   (`crx::install_violentmonkey`, `VIOLENTMONKEY_ID = "jinjaccalgkegednnccohejagnlnfdag"`),
+   вшитую в exe: `include_bytes!("../assets/violentmonkey.zip")`. Ставится обычным
+   `add_extension`, переустанавливается, если версия в манифесте отличается от вшитой
+   (`crx::violentmonkey_needs_install`). Почему не оригинал — см. «Почему форк Violentmonkey».
 3. **Кнопка «Панель»** (`app.slint`, страница расширений) — открывает родную страницу
    управления расширения в новой вкладке. Путь читается из `options_ui.page` манифеста
    (`crx::options_page`). У Violentmonkey это `options/index.html#settings` — там дашборд
@@ -25,6 +26,62 @@
    WS-клиент и обслуживает инструменты `scripts_list/get/write/set_enabled/delete`,
    `tabs_list`, `tab_scripts`, `tab_reload`, `script_logs`, `scripts_test_match`.
    Мост их проксирует. Пару раз проверить руками НЕ удалось (нет живого Windows-стенда).
+
+## Почему форк Violentmonkey (важно)
+
+Оригинальная сборка Violentmonkey в WebView2 **не работает**. Условие работы MV3-сборки —
+`chrome.userScripts`, а Chrome отдаёт его расширению только после ручного включения тумблера
+«Allow User Scripts» на странице деталей расширения (`extensions.settings.<id>.user_scripts_enabled`).
+В WebView2 такой страницы нет (`edge://extensions/` не грузится), `chrome.developerPrivate`
+недоступен, `chrome.debugger` тоже. Без API падает весь инжектор: баннер в настройках,
+`hasUserScripts: false`, мост MCP висит на таймаутах.
+
+Поэтому Violentmonkey собирается из форка (`E:\violentmonkey`, апстрим
+github.com/violentmonkey/violentmonkey + патч в рабочем дереве) и вшивается в exe:
+
+- `scripts/manifest-helper.js` — в MV3-манифест добавлен permission `scripting`.
+- `src/common/browser-scripts-api.js` — `registerInjector` регистрирует инжектор через
+  `chrome.scripting.registerContentScripts` (ISOLATED-мир, ровно как в MV2), если
+  `chrome.userScripts` нет; `executeScript` и inline-код остаются за `userScripts`.
+- `src/background/utils/preinject-core.js` — inline-регистрация (`ffInject`) без API просто
+  не выполняется (инъекция идёт классическим путём через `GetInjected`), плюс на MV3 включён
+  сбор CSP-nonce из заголовков, иначе на сайтах со строгим CSP `<script>` не выполнится.
+- `src/background/sw.js` — `registerInjector()` при старте SW (иначе регистрация появляется
+  только по событию установки).
+- `src/injected/host-eval.js` — общий протокол «исполнить код в мире страницы через хост»
+  (ping/pong + запрос/ответ DOM-событиями), им пользуются оба бандла расширения.
+- `src/injected/content/inject.js` — `inject()` отдаёт код мосту хоста вместо `<script>`-элемента,
+  `injectPageSandbox` ждёт асинхронного хендшейка (`pageSandbox` создаётся один раз на документ,
+  его ждут и `Expose`, и `injectScripts`).
+- `src/injected/web/index.js` — `Plant` не снимает сеттер `window[winKey]` сразу (`await 0` +
+  `delete`), если есть мост хоста: код приходит отдельной задачей.
+
+Проверено пробой в WebView2 157: `chrome.scripting` есть, `registerContentScripts` работает,
+`world:'USER_SCRIPT'` не поддерживается (только ISOLATED/MAIN), `eval`/`new Function` в
+изолированном мире и в SW заблокированы CSP. Отсюда единственное ограничение форка:
+`@inject-into content` и аварийный уход в него на страницах со строгим CSP недоступны —
+Chrome отдаёт код в изолированный мир только через `chrome.userScripts`.
+
+### Мост хоста: зачем и как (не удалять)
+
+Chrome 128+ заворачивает контент-скрипт в CSP изолированного мира
+(`script-src 'self' 'wasm-unsafe-eval' 'inline-speculation-rules' …`). Поэтому из расширения
+нельзя ни `eval`, ни вставить inline-`<script>` — а без этого текст юзерскрипта не превратить
+в исполняемый код. `ExecuteScript`/`ExecuteScriptAsync` **хоста** такому CSP не подчиняется
+(проверено: `eval` внутри host-injected скрипта и `ExecuteScriptAsync` работают на github.com).
+
+- `src/page_bridge.js` — крошечный скрипт в мир страницы, ставится
+  `ICoreWebView2::AddScriptToExecuteOnDocumentCreated` при создании каждой webview
+  (`webview.rs::install_page_bridge`, вызывается из `WebView::attach`). Слушает DOM-события
+  `lb-host-eval-ping` (отвечает `lb-host-eval-pong`, синхронно — это и есть проверка
+  доступности) и `lb-host-eval` (`{token, code}`), пересылает запрос хосту через
+  `chrome.webview.postMessage`, а ответ `eval-done` возвращает событием `lb-host-eval-done`.
+- `webview.rs::run_page_code` — принимает запрос в `WebMessageReceived`, исполняет код через
+  `ExecuteScript` и отвечает `PostWebMessageAsJson`. Ошибки исполнения `ExecuteScript` не отдаёт
+  (результат `null`), как и в Chrome-пути VM, поэтому скрипты логируют ошибки сами.
+- Мост ставится **только в главный фрейм**: `WebMessageReceived` не сообщает, из какого фрейма
+  пришёл запрос, и код из iframe исполнился бы в главном фрейме. В подфреймах остаётся старый
+  путь, который на строгом CSP просто не выполнится.
 
 ## Как работает мост (протокол, из исходников Violentmonkey 2.50)
 
@@ -83,10 +140,18 @@
 
 ```sh
 cargo test                # Termux: 111 тестов, должно быть зелёным
+make vm                   # пересобрать форк Violentmonkey в assets/violentmonkey.zip
+node tools/cdp-wake.js    # разбудить service worker расширения (для отладки)
+node tools/cdp-eval.js <подстрока-url> <файл-с-выражением>   # выполнить JS в SW расширения
 gh workflow run build.yml --repo MKSO4KA/LiteBrowser --ref russian-vm   # запустить сборку exe
 gh run list --repo MKSO4KA/LiteBrowser --limit 1                        # статус
 gh run download <run-id> --repo MKSO4KA/LiteBrowser -n LiteBrowser-windows-x64
 ```
+
+Отладка расширения: своего инспектора у WebView2 нет, но CDP включён (порт лежит в
+`%LOCALAPPDATA%\LiteBrowser\webview2\EBWebView\DevToolsActivePort`). Состояние `vm_*`
+проверяется в контексте service worker расширения: `node tools/cdp-wake.js`, затем
+`node tools/cdp-eval.js <id-расширения> <файл>` — id взять из `extensions.json`.
 
 Пуш в `main` не триггерит Actions сразу после форка — если запуски пропадают, дёргать
 `gh workflow run`. Actions в репозитории включены.

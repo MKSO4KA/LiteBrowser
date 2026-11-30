@@ -51,27 +51,57 @@ pub fn parse_store_url(input: &str) -> Option<(String, &'static [Store])> {
     Some((id.to_string(), stores))
 }
 
-/// Violentmonkey, bundled out of the box: its GitHub release ships an MV2 `.crx` that unpacks
-/// like any store one. The folder name the unpacked extension lands in.
+/// Violentmonkey, bundled out of the box. WebView2 has no UI for the per-extension "Allow User
+/// Scripts" toggle that `chrome.userScripts` needs, so this is our own build of the extension with
+/// the injector registered through `chrome.scripting` instead — see `tools/build-violentmonkey.ps1`.
+/// The folder name the unpacked extension lands in.
 pub const VIOLENTMONKEY_ID: &str = "jinjaccalgkegednnccohejagnlnfdag";
-/// The releases' latest page redirects here; a fixed tag would go stale.
-pub const VIOLENTMONKEY_URL: &str =
-    "https://github.com/violentmonkey/violentmonkey/releases/latest/download/Violentmonkey-mv2.crx";
 
-/// True when the extensions folder has no unpacked Violentmonkey yet.
-pub fn violentmonkey_missing(extensions_dir: &Path) -> bool {
-    !manifest_dir(&extensions_dir.join(VIOLENTMONKEY_ID))
-        .is_some_and(|d| d.join("manifest.json").is_file())
+/// The packed extension itself: the app ships as one executable and works without a network.
+const VIOLENTMONKEY_ZIP: &[u8] = include_bytes!("../assets/violentmonkey.zip");
+
+/// The version of the bundled build, read from the manifest inside the zip.
+pub fn bundled_violentmonkey_version() -> Option<String> {
+    zip_manifest_version(VIOLENTMONKEY_ZIP)
 }
 
-/// Downloads and unpacks Violentmonkey into the extensions folder. Windows-only: needs WinHTTP.
-#[cfg(windows)]
+/// The version of the Violentmonkey unpacked under `extensions_dir`, if any.
+pub fn installed_violentmonkey_version(extensions_dir: &Path) -> Option<String> {
+    let dir = manifest_dir(&extensions_dir.join(VIOLENTMONKEY_ID))?;
+    manifest_version(&dir.join("manifest.json"))
+}
+
+/// True when the extensions folder holds no Violentmonkey, or one that is not the build shipped
+/// with this app, so a changed or patched extension reaches existing installs.
+pub fn violentmonkey_needs_install(extensions_dir: &Path) -> bool {
+    let installed = installed_violentmonkey_version(extensions_dir);
+    match bundled_violentmonkey_version() {
+        Some(bundled) => installed.as_deref() != Some(bundled.as_str()),
+        None => installed.is_none(),
+    }
+}
+
+/// Unpacks the bundled Violentmonkey into the extensions folder. Replaces what is there.
 pub fn install_violentmonkey(extensions_dir: &Path) -> Result<String, String> {
-    // 64 MB is generous for an extension and still bounded, as in `download`.
-    let bytes = crate::net::get(VIOLENTMONKEY_URL, "application/octet-stream", 64 * 1024 * 1024)?;
-    let zip_bytes = zip_payload(&bytes)?;
-    unpack(zip_bytes, &extensions_dir.join(VIOLENTMONKEY_ID))?;
+    unpack(VIOLENTMONKEY_ZIP, &extensions_dir.join(VIOLENTMONKEY_ID))?;
     Ok(VIOLENTMONKEY_ID.to_string())
+}
+
+/// The `version` field of an extension manifest on disk.
+fn manifest_version(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
+    manifest.get("version").and_then(serde_json::Value::as_str).map(str::to_string)
+}
+
+/// The `version` field of the manifest inside an extension zip.
+fn zip_manifest_version(bytes: &[u8]) -> Option<String> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let mut entry = archive.by_name("manifest.json").ok()?;
+    let mut text = String::new();
+    entry.read_to_string(&mut text).ok()?;
+    let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
+    manifest.get("version").and_then(serde_json::Value::as_str).map(str::to_string)
 }
 
 /// The store's own download endpoint — the one the browser itself asks for an update.
@@ -454,6 +484,48 @@ mod tests {
         ]);
         unpack(&archive, &dir).unwrap();
         assert_eq!(manifest_name(&dir).as_deref(), Some("Лягушка"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_the_version_out_of_a_zip_manifest() {
+        let archive = zip_of(&[("manifest.json", r#"{"name":"x","version":"9.9.9"}"#)]);
+        assert_eq!(zip_manifest_version(&archive).as_deref(), Some("9.9.9"));
+        assert_eq!(zip_manifest_version(&zip_of(&[("a.txt", "x")])), None);
+        assert_eq!(zip_manifest_version(b"not a zip"), None);
+    }
+
+    #[test]
+    fn the_bundled_violentmonkey_is_the_build_this_app_ships() {
+        // Embedded at compile time, so this also fails the build when the asset was never packed.
+        let version = bundled_violentmonkey_version().expect("assets/violentmonkey.zip carries a manifest");
+        assert!(version.starts_with("2."), "{version}");
+        assert_eq!(installed_violentmonkey_version(&scratch("vm-none")), None);
+    }
+
+    #[test]
+    fn a_changed_bundle_replaces_the_installed_violentmonkey() {
+        let dir = scratch("vm-needs");
+        std::fs::create_dir_all(dir.join(VIOLENTMONKEY_ID)).unwrap();
+        let manifest = dir.join(VIOLENTMONKEY_ID).join("manifest.json");
+        assert!(violentmonkey_needs_install(&dir), "nothing installed yet");
+        std::fs::write(&manifest, r#"{"version":"0.0.1"}"#).unwrap();
+        assert!(violentmonkey_needs_install(&dir), "an older build is replaced");
+        let bundled = bundled_violentmonkey_version().unwrap();
+        std::fs::write(&manifest, format!(r#"{{"version":"{bundled}"}}"#)).unwrap();
+        assert!(!violentmonkey_needs_install(&dir), "the shipped build is left alone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unpacks_the_bundled_violentmonkey() {
+        let dir = scratch("vm-install");
+        assert_eq!(install_violentmonkey(&dir).unwrap(), VIOLENTMONKEY_ID);
+        let installed = dir.join(VIOLENTMONKEY_ID);
+        for file in ["manifest.json", "sw.js", "injected.js", "injected-web.js"] {
+            assert!(installed.join(file).is_file(), "{file} is missing");
+        }
+        assert!(!violentmonkey_needs_install(&dir), "unpacking installs the shipped version");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

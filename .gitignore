@@ -1,2 +1,6 @@
 /target
 /docs
+
+.tmp-probe/
+.tmp-chromium/
+autoai_extensions.config

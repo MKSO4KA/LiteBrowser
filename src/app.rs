@@ -352,7 +352,8 @@ fn start_mcp_server() {
     }
     // Config::sanitized only lets IP addresses through.
     let host: std::net::IpAddr = host.parse().unwrap_or(std::net::Ipv4Addr::LOCALHOST.into());
-    let token = mcp::generate_token();
+    // Kept across runs, so a client configured with the URL from `mcp-url.txt` keeps working.
+    let token = mcp::load_or_create_token(&paths.mcp_token());
     match crate::vm_bridge::serve(mcp::generate_token()) {
         Ok(bound) => {
             log!("Violentmonkey bridge listening on 127.0.0.1:{} ({})", bound.port(), crate::vm_bridge::connect_url().unwrap_or_default());
@@ -375,7 +376,7 @@ fn start_mcp_server() {
             }
             let url = format!("http://{bound}/mcp/{token}");
             log!("MCP endpoint listening on {url}");
-            // The token is new on every run, so write the current URL out for client config.
+            // The URL is what a client config needs; the token in it stays the same across runs.
             let _ = crate::paths::write_atomic(&paths.mcp_url(), url.as_bytes());
             APP.with(|cell| {
                 if let Some(app) = cell.borrow_mut().as_mut() {
@@ -2359,15 +2360,15 @@ impl App {
         }
     }
 
-    /// Downloads the bundled Violentmonkey on first run, then installs it like any folder
-    /// extension (the same `ExtensionInstalled` path). A failure is quiet: the extensions page
-    /// can install it by hand, and the next start tries again.
+    /// Unpacks the bundled Violentmonkey on first run (or when the shipped build changed), then
+    /// installs it like any folder extension (the same `ExtensionInstalled` path). A failure is
+    /// quiet: the extensions page can install it by hand, and the next start tries again.
     fn ensure_violentmonkey(&mut self) {
-        if self.violentmonkey_started || !crx::violentmonkey_missing(&self.paths.extensions_dir()) {
+        if self.violentmonkey_started || !crx::violentmonkey_needs_install(&self.paths.extensions_dir()) {
             return;
         }
         self.violentmonkey_started = true;
-        log!("bundled Violentmonkey missing, downloading");
+        log!("bundled Violentmonkey missing or outdated, unpacking");
         let dir = self.paths.extensions_dir();
         std::thread::spawn(move || {
             let result = crx::install_violentmonkey(&dir);
@@ -2379,11 +2380,11 @@ impl App {
         let folder = match result {
             Ok(folder) => folder,
             Err(e) => {
-                log!("Violentmonkey download failed: {e}");
+                log!("Violentmonkey unpack failed: {e}");
                 return;
             }
         };
-        log!("Violentmonkey downloaded ({folder})");
+        log!("Violentmonkey unpacked ({folder})");
         // A profile may not exist yet (no page open): sync_extensions picks the folder up when
         // the first WebView appears, so only install when there is one.
         if let Some(profile) = self.any_profile() {

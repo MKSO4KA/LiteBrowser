@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    take_pwstr, AcceleratorKeyPressedEventHandler, BrowserExtensionEnableCompletedHandler, CapturePreviewCompletedHandler,
+    take_pwstr, AcceleratorKeyPressedEventHandler, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+    BrowserExtensionEnableCompletedHandler, CapturePreviewCompletedHandler,
     ContainsFullScreenElementChangedEventHandler,
     ExecuteScriptCompletedHandler, GetProcessExtendedInfosCompletedHandler,
     BrowserExtensionRemoveCompletedHandler, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
@@ -362,6 +363,76 @@ pub fn create_controller(
     }
 }
 
+/// Runs in the page's own world, before any page script: see the file for why the host has to
+/// provide the only realm where a userscript can still be evaluated.
+const PAGE_BRIDGE: &str = include_str!("page_bridge.js");
+
+/// The `lb` field of a request the page bridge relays from the extension.
+const PAGE_EVAL: &str = "eval";
+
+/// Installs [`PAGE_BRIDGE`] into every document this webview loads and answers the requests it
+/// relays. The extension's isolated world can neither `eval` nor insert an inline `<script>`
+/// (Chrome gives it a CSP of its own), so the code it wants to run in a page comes here instead:
+/// `ExecuteScript` is not subject to the page's CSP, which is what makes a userscript possible at
+/// all on a site with a strict policy.
+fn install_page_bridge(core: &ICoreWebView2) -> windows::core::Result<()> {
+    let installed = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|result, _| {
+        if let Err(e) = result {
+            log!("page bridge install failed: {}", hresult_message(&e));
+        }
+        Ok(())
+    }));
+    unsafe {
+        core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(PAGE_BRIDGE), &installed)?;
+
+        let webview = core.clone();
+        let mut token = 0i64;
+        core.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut message = PWSTR::null();
+                if args.TryGetWebMessageAsString(&mut message).is_err() {
+                    return Ok(());
+                }
+                let text = take_pwstr(message);
+                let Ok(request) = serde_json::from_str::<serde_json::Value>(&text) else {
+                    return Ok(());
+                };
+                if request.get("lb").and_then(|v| v.as_str()) != Some(PAGE_EVAL) {
+                    return Ok(());
+                }
+                let code = request.get("code").and_then(|v| v.as_str());
+                let id = request.get("token").and_then(|v| v.as_str());
+                if let (Some(code), Some(id)) = (code, id) {
+                    run_page_code(&webview, id.to_string(), code.to_string());
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
+/// Runs page-realm code for the extension and answers the bridge that asked for it.
+fn run_page_code(core: &ICoreWebView2, token: String, code: String) {
+    let webview = core.clone();
+    let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, _| {
+        let reply = serde_json::json!({
+            "lb": "eval-done",
+            "token": token,
+            "error": result.err().map(|e| hresult_message(&e)),
+        });
+        if let Err(e) = unsafe { webview.PostWebMessageAsJson(&HSTRING::from(reply.to_string())) } {
+            log!("page bridge reply failed: {}", hresult_message(&e));
+        }
+        Ok(())
+    }));
+    if let Err(e) = unsafe { core.ExecuteScript(&HSTRING::from(code), &handler) } {
+        log!("page bridge eval failed: {}", hresult_message(&e));
+    }
+}
+
 pub struct WebView {
     pub controller: ICoreWebView2Controller,
     pub core: ICoreWebView2,
@@ -399,6 +470,8 @@ impl WebView {
                 let _ = s4.SetIsPasswordAutosaveEnabled(true);
                 let _ = s4.SetIsGeneralAutofillEnabled(true);
             }
+
+            install_page_bridge(core)?;
 
             let mut token = 0i64;
 

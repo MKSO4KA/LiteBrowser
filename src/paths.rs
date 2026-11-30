@@ -40,9 +40,13 @@ impl Paths {
     pub fn blocklist(&self) -> PathBuf {
         self.root.join("blocklist.txt")
     }
-    /// Where the current MCP endpoint URL (including its per-run token) is written.
+    /// Where the current MCP endpoint URL is written.
     pub fn mcp_url(&self) -> PathBuf {
         self.root.join("mcp-url.txt")
+    }
+    /// The endpoint token, kept across runs so a configured client URL does not go stale.
+    pub fn mcp_token(&self) -> PathBuf {
+        self.root.join("mcp-token.txt")
     }
     pub fn log(&self) -> PathBuf {
         self.root.join("litebrowser.log")
