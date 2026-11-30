@@ -60,6 +60,11 @@ pub const VIOLENTMONKEY_ID: &str = "jinjaccalgkegednnccohejagnlnfdag";
 /// The packed extension itself: the app ships as one executable and works without a network.
 const VIOLENTMONKEY_ZIP: &[u8] = include_bytes!("../assets/violentmonkey.zip");
 
+/// Written by `tools/build-violentmonkey.ps1` from the hash of the build's own files. A manifest
+/// version does not change when the fork's code does, so this is what tells a rebuilt extension
+/// from the one an existing install unpacked.
+const BUILD_ID_FILE: &str = "build-id.txt";
+
 /// The version of the bundled build, read from the manifest inside the zip.
 pub fn bundled_violentmonkey_version() -> Option<String> {
     zip_manifest_version(VIOLENTMONKEY_ZIP)
@@ -74,10 +79,15 @@ pub fn installed_violentmonkey_version(extensions_dir: &Path) -> Option<String> 
 /// True when the extensions folder holds no Violentmonkey, or one that is not the build shipped
 /// with this app, so a changed or patched extension reaches existing installs.
 pub fn violentmonkey_needs_install(extensions_dir: &Path) -> bool {
-    let installed = installed_violentmonkey_version(extensions_dir);
+    let Some(dir) = manifest_dir(&extensions_dir.join(VIOLENTMONKEY_ID)) else { return true };
+    let installed_version = installed_violentmonkey_version(extensions_dir);
+    let installed_build = build_id(&dir);
     match bundled_violentmonkey_version() {
-        Some(bundled) => installed.as_deref() != Some(bundled.as_str()),
-        None => installed.is_none(),
+        // Any difference in the code of the build counts, not just a version bump.
+        Some(version) => installed_version.as_deref() != Some(version.as_str())
+            || installed_build.is_some() != zip_build_id(VIOLENTMONKEY_ZIP).is_some()
+            || installed_build != zip_build_id(VIOLENTMONKEY_ZIP),
+        _ => installed_version.is_none(),
     }
 }
 
@@ -102,6 +112,23 @@ fn zip_manifest_version(bytes: &[u8]) -> Option<String> {
     entry.read_to_string(&mut text).ok()?;
     let manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
     manifest.get("version").and_then(serde_json::Value::as_str).map(str::to_string)
+}
+
+/// The build mark of an unpacked extension, if the packing script left one.
+fn build_id(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(BUILD_ID_FILE)).ok()?;
+    let id = text.trim();
+    (!id.is_empty()).then(|| id.to_string())
+}
+
+/// The build mark of the bundled zip, if the packing script left one.
+fn zip_build_id(bytes: &[u8]) -> Option<String> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let mut entry = archive.by_name(BUILD_ID_FILE).ok()?;
+    let mut text = String::new();
+    entry.read_to_string(&mut text).ok()?;
+    let id = text.trim();
+    (!id.is_empty()).then(|| id.to_string())
 }
 
 /// The store's own download endpoint — the one the browser itself asks for an update.
@@ -496,6 +523,41 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_build_mark_of_a_zip_and_a_folder() {
+        let archive = zip_of(&[("manifest.json", r#"{"name":"x"}"#), (BUILD_ID_FILE, " ab12 ")]);
+        assert_eq!(zip_build_id(&archive).as_deref(), Some("ab12"));
+        assert_eq!(zip_build_id(&zip_of(&[(BUILD_ID_FILE, "  ")])), None);
+        assert_eq!(zip_build_id(b"not a zip"), None);
+
+        let dir = scratch("buildmark");
+        assert_eq!(build_id(&dir), None, "no folder yet");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(BUILD_ID_FILE), "ab12\n").unwrap();
+        assert_eq!(build_id(&dir).as_deref(), Some("ab12"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_build_with_another_mark_is_installed_over_the_old_one() {
+        // The shipped extension carries a mark, so an install without one is out of date.
+        assert!(zip_build_id(VIOLENTMONKEY_ZIP).is_some(), "the bundled build has no mark");
+        let dir = scratch("reinstall");
+        let extensions = dir.join("extensions");
+        assert!(violentmonkey_needs_install(&extensions), "nothing installed yet");
+        install_violentmonkey(&extensions).unwrap();
+        assert!(!violentmonkey_needs_install(&extensions), "a fresh install is current");
+
+        // Another mark means another build, even with the same manifest version.
+        let mark = extensions.join(VIOLENTMONKEY_ID).join(BUILD_ID_FILE);
+        let original = std::fs::read_to_string(&mark).unwrap();
+        std::fs::write(&mark, "not-the-bundled-one").unwrap();
+        assert!(violentmonkey_needs_install(&extensions));
+        std::fs::write(&mark, original).unwrap();
+        assert!(!violentmonkey_needs_install(&extensions));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_bundled_violentmonkey_is_the_build_this_app_ships() {
         // Embedded at compile time, so this also fails the build when the asset was never packed.
         let version = bundled_violentmonkey_version().expect("assets/violentmonkey.zip carries a manifest");
@@ -513,6 +575,10 @@ mod tests {
         assert!(violentmonkey_needs_install(&dir), "an older build is replaced");
         let bundled = bundled_violentmonkey_version().unwrap();
         std::fs::write(&manifest, format!(r#"{{"version":"{bundled}"}}"#)).unwrap();
+        // The manifest version alone does not name the build: the mark decides that.
+        assert!(violentmonkey_needs_install(&dir), "a build without its mark is replaced");
+        let mark = zip_build_id(VIOLENTMONKEY_ZIP).unwrap();
+        std::fs::write(dir.join(VIOLENTMONKEY_ID).join(BUILD_ID_FILE), mark).unwrap();
         assert!(!violentmonkey_needs_install(&dir), "the shipped build is left alone");
         let _ = std::fs::remove_dir_all(&dir);
     }

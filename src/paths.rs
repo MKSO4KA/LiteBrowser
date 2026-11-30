@@ -48,6 +48,10 @@ impl Paths {
     pub fn mcp_token(&self) -> PathBuf {
         self.root.join("mcp-token.txt")
     }
+    /// The Violentmonkey bridge token, kept across runs so the stored pairing stays valid.
+    pub fn vm_token(&self) -> PathBuf {
+        self.root.join("vm-token.txt")
+    }
     pub fn log(&self) -> PathBuf {
         self.root.join("litebrowser.log")
     }

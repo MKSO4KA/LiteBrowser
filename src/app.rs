@@ -354,7 +354,9 @@ fn start_mcp_server() {
     let host: std::net::IpAddr = host.parse().unwrap_or(std::net::Ipv4Addr::LOCALHOST.into());
     // Kept across runs, so a client configured with the URL from `mcp-url.txt` keeps working.
     let token = mcp::load_or_create_token(&paths.mcp_token());
-    match crate::vm_bridge::serve(mcp::generate_token()) {
+    // Kept across runs: Violentmonkey remembers the pairing for the token it approved, so a new
+    // token each launch would ask the user to approve again.
+    match crate::vm_bridge::serve(mcp::load_or_create_token(&paths.vm_token())) {
         Ok(bound) => {
             log!("Violentmonkey bridge listening on 127.0.0.1:{} ({})", bound.port(), crate::vm_bridge::connect_url().unwrap_or_default());
             APP.with(|cell| {

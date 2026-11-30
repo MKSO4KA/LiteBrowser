@@ -10,11 +10,11 @@
 //
 // The extension detects the bridge with a ping and gets a synchronous answer, because a DOM event
 // dispatch runs its listeners before it returns.
+//
+// A userscript runs in the frame its page lives in, so this file runs in every frame and names
+// itself: WebView2 reports that a message came from this webview, not from which frame, so the
+// host finds the frame by the name below before it answers.
 (() => {
-  // A subframe's request cannot be routed back to that frame: WebView2 reports a message from one
-  // webview, not the frame it came from, and evaluating it in the main frame would run a script in
-  // the wrong place. Frames keep the unbridged path instead, which fails on a strict CSP only.
-  if (window !== window.top) return;
   const wv = window.chrome && window.chrome.webview;
   if (!wv || typeof wv.postMessage !== 'function' || typeof wv.addEventListener !== 'function') return;
 
@@ -23,16 +23,46 @@
   const REQUEST = 'lb-host-eval';
   const RESPONSE = 'lb-host-eval-done';
 
-  const reply = (token, error) => {
-    window.dispatchEvent(new CustomEvent(RESPONSE, { detail: { token, error: error || null } }));
+  // Read back by the host to tell this frame apart from its siblings.
+  const frameId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  window.__lbFrameId = frameId;
+
+  /** The request being relayed, so an uncaught error inside it is reported with the reply. */
+  let running = null;
+
+  const describe = (err) => {
+    if (!err) return null;
+    const where = err.source ? ` (${err.source}:${err.line}:${err.column})` : '';
+    return `${err.message}${where}`;
   };
+
+  const noteError = (err) => {
+    if (running && !running.error) running.error = err;
+  };
+
+  // A code string is run as a whole script, so a throw lands here rather than in the reply.
+  window.addEventListener('error', (evt) => {
+    noteError({ message: evt.message, source: evt.filename, line: evt.lineno, column: evt.colno });
+  }, true);
+  window.addEventListener('unhandledrejection', (evt) => {
+    const reason = evt.reason;
+    noteError({ message: reason && reason.message || String(reason), source: '', stack: reason && reason.stack });
+  }, true);
 
   // The host's answer to a request: the code ran, or it could not.
   wv.addEventListener('message', (evt) => {
     const msg = evt ? evt.data : null;
     if (!msg || msg.lb !== 'eval-done') return;
-    reply(msg.token, msg.error);
+    const mine = running && running.token === msg.token ? running : null;
+    if (mine) running = null;
+    reply(msg.token, msg.error || describe(mine && mine.error), msg.value);
   });
+
+  const reply = (token, error, value) => {
+    const detail = { token, error: error || null };
+    if (value !== undefined) detail.value = value;
+    window.dispatchEvent(new CustomEvent(RESPONSE, { detail }));
+  };
 
   window.addEventListener(PING, () => {
     window.dispatchEvent(new CustomEvent(PONG));
@@ -41,10 +71,21 @@
   window.addEventListener(REQUEST, (evt) => {
     const detail = evt ? evt.detail : null;
     if (!detail || typeof detail.code !== 'string') return;
+    running = { token: detail.token, error: null };
     try {
-      wv.postMessage(JSON.stringify({ lb: 'eval', token: detail.token, code: detail.code }));
+      wv.postMessage(JSON.stringify({ lb: 'eval', id: frameId, token: detail.token, code: detail.code }));
     } catch (e) {
+      running = null;
       reply(detail.token, String((e && e.message) || e));
     }
   }, true);
+
+  // Told who this frame is; the host can now route requests here instead of rejecting them.
+  wv.postMessage(JSON.stringify({
+    lb: 'hello',
+    id: frameId,
+    url: location.href,
+    // Only the top document may run code that arrives on the webview's own message event.
+    top: window === window.top,
+  }));
 })();

@@ -3,7 +3,8 @@
 //! Every WebView2 event handler only posts an [`EngineEvent`] to the app's queue; all state
 //! changes happen later in `App::handle`, so handlers never re-enter app state.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,7 +14,10 @@ use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     BrowserExtensionEnableCompletedHandler, CapturePreviewCompletedHandler,
     ContainsFullScreenElementChangedEventHandler,
-    ExecuteScriptCompletedHandler, GetProcessExtendedInfosCompletedHandler,
+    ExecuteScriptCompletedHandler, FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler,
+    FrameDestroyedEventHandler, FrameNavigationCompletedEventHandler,
+    FrameWebMessageReceivedEventHandler,
+    GetProcessExtendedInfosCompletedHandler,
     BrowserExtensionRemoveCompletedHandler, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
     DocumentTitleChangedEventHandler, DownloadStartingEventHandler, FaviconChangedEventHandler,
@@ -369,67 +373,276 @@ const PAGE_BRIDGE: &str = include_str!("page_bridge.js");
 
 /// The `lb` field of a request the page bridge relays from the extension.
 const PAGE_EVAL: &str = "eval";
+/// The `lb` field of the message a bridge sends to name its own frame.
+const PAGE_HELLO: &str = "hello";
 
-/// Installs [`PAGE_BRIDGE`] into every document this webview loads and answers the requests it
-/// relays. The extension's isolated world can neither `eval` nor insert an inline `<script>`
-/// (Chrome gives it a CSP of its own), so the code it wants to run in a page comes here instead:
-/// `ExecuteScript` is not subject to the page's CSP, which is what makes a userscript possible at
-/// all on a site with a strict policy.
-fn install_page_bridge(core: &ICoreWebView2) -> windows::core::Result<()> {
-    let installed = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|result, _| {
-        if let Err(e) = result {
-            log!("page bridge install failed: {}", hresult_message(&e));
-        }
-        Ok(())
-    }));
-    unsafe {
-        core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(PAGE_BRIDGE), &installed)?;
+/// The name a document keeps in its own world for the host to read back.
+const PAGE_FRAME_ID: &str = "window.__lbFrameId";
 
-        let webview = core.clone();
-        let mut token = 0i64;
-        core.add_WebMessageReceived(
-            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
-                let Some(args) = args else { return Ok(()) };
-                let mut message = PWSTR::null();
-                if args.TryGetWebMessageAsString(&mut message).is_err() {
-                    return Ok(());
-                }
-                let text = take_pwstr(message);
-                let Ok(request) = serde_json::from_str::<serde_json::Value>(&text) else {
-                    return Ok(());
-                };
-                if request.get("lb").and_then(|v| v.as_str()) != Some(PAGE_EVAL) {
-                    return Ok(());
-                }
-                let code = request.get("code").and_then(|v| v.as_str());
-                let id = request.get("token").and_then(|v| v.as_str());
-                if let (Some(code), Some(id)) = (code, id) {
-                    run_page_code(&webview, id.to_string(), code.to_string());
-                }
-                Ok(())
-            })),
-            &mut token,
-        )?;
-    }
-    Ok(())
+/// Which document of the webview a message came from.
+#[derive(Clone)]
+enum PageSource {
+    Main,
+    Frame(u64),
 }
 
-/// Runs page-realm code for the extension and answers the bridge that asked for it.
-fn run_page_code(core: &ICoreWebView2, token: String, code: String) {
-    let webview = core.clone();
-    let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, _| {
-        let reply = serde_json::json!({
-            "lb": "eval-done",
-            "token": token,
-            "error": result.err().map(|e| hresult_message(&e)),
+/// Where page-realm code must run: the top document, or one of its iframes.
+#[derive(Clone)]
+enum PageTarget {
+    Main,
+    /// `serial` is the bridge's own bookkeeping id, used to drop the routes of a navigated frame.
+    Frame { serial: u64, frame: ICoreWebView2Frame2 },
+}
+
+impl PageTarget {
+    fn run(&self, main: &ICoreWebView2, js: &str, handler: &ICoreWebView2ExecuteScriptCompletedHandler) {
+        let js = HSTRING::from(js);
+        let _ = unsafe {
+            match self {
+                Self::Main => main.ExecuteScript(&js, handler),
+                Self::Frame { frame, .. } => frame.ExecuteScript(&js, handler),
+            }
+        };
+    }
+
+    fn post(&self, main: &ICoreWebView2, json: &str) {
+        let json = HSTRING::from(json);
+        let _ = unsafe {
+            match self {
+                Self::Main => main.PostWebMessageAsJson(&json),
+                Self::Frame { frame, .. } => frame.PostWebMessageAsJson(&json),
+            }
+        };
+    }
+}
+
+/// Answers the page bridge, in the document that asked.
+///
+/// The extension's isolated world can neither `eval` nor insert an inline `<script>` (Chrome gives
+/// it a CSP of its own), so the code it wants to run in a page comes here instead: `ExecuteScript`
+/// is not subject to the page's CSP, which is what makes a userscript possible at all on a site
+/// with a strict policy.
+///
+/// A userscript runs in the frame its page lives in, and WebView2 reports a message from this
+/// webview without saying which frame sent it — `ExecuteScript` on the webview always runs in the
+/// top document. So each document names itself on the way in ([`PAGE_FRAME_ID`]), and a request
+/// whose name is not known yet is held until the frame that answers to it is found.
+struct PageBridge {
+    main: ICoreWebView2,
+    /// The name the top document gave itself, so a message that arrives on the webview's own event
+    /// can be told apart from one a frame sent.
+    main_name: RefCell<Option<String>>,
+    /// Iframes by serial; a nested one is only reported through its parent.
+    frames: RefCell<HashMap<u64, ICoreWebView2Frame2>>,
+    next_frame: Cell<u64>,
+    /// A document's name, once it was found, to where its code runs.
+    routes: RefCell<HashMap<String, PageTarget>>,
+}
+
+impl PageBridge {
+    /// Installs [`PAGE_BRIDGE`] into every document this webview loads and answers what it relays.
+    fn install(core: &ICoreWebView2) -> windows::core::Result<Rc<Self>> {
+        let bridge = Rc::new(Self {
+            main: core.clone(),
+            main_name: RefCell::new(None),
+            frames: RefCell::new(HashMap::new()),
+            next_frame: Cell::new(0),
+            routes: RefCell::new(HashMap::new()),
         });
-        if let Err(e) = unsafe { webview.PostWebMessageAsJson(&HSTRING::from(reply.to_string())) } {
-            log!("page bridge reply failed: {}", hresult_message(&e));
+        let installed = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|result, _| {
+            if let Err(e) = result {
+                log!("page bridge install failed: {}", hresult_message(&e));
+            }
+            Ok(())
+        }));
+        let me = bridge.clone();
+        let messages = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+            if let Some(args) = args {
+                Self::on_message(&me, &args, &PageSource::Main);
+            }
+            Ok(())
+        }));
+        let me = bridge.clone();
+        let created = FrameCreatedEventHandler::create(Box::new(move |_, args| {
+            if let Some(frame) = args.and_then(|a| unsafe { a.Frame() }.ok()) {
+                Self::adopt(&me, frame);
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        unsafe {
+            core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(PAGE_BRIDGE), &installed)?;
+            core.add_WebMessageReceived(&messages, &mut token)?;
+            // Frames are reported by a later interface; without it, page code stays in the top
+            // document only, which is what an older runtime did anyway.
+            if let Ok(later) = core.cast::<ICoreWebView2_4>() {
+                later.add_FrameCreated(&created, &mut token)?;
+            }
         }
-        Ok(())
-    }));
-    if let Err(e) = unsafe { core.ExecuteScript(&HSTRING::from(code), &handler) } {
-        log!("page bridge eval failed: {}", hresult_message(&e));
+        Ok(bridge)
+    }
+
+    /// Takes a frame the webview (or its parent frame) reported, and watches it for the rest.
+    fn adopt(this: &Rc<Self>, frame: ICoreWebView2Frame) {
+        // Only the later interface can run code in a frame without a document of its own.
+        let Ok(frame2) = frame.cast::<ICoreWebView2Frame2>() else { return };
+        let serial = this.next_frame.get() + 1;
+        this.next_frame.set(serial);
+        this.frames.borrow_mut().insert(serial, frame2.clone());
+        let mut token = 0i64;
+        unsafe {
+            let me = this.clone();
+            if let Ok(parent) = frame.cast::<ICoreWebView2Frame7>() {
+                let nested = FrameChildFrameCreatedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(child) = args.and_then(|a| a.Frame().ok()) {
+                        Self::adopt(&me, child);
+                    }
+                    Ok(())
+                }));
+                let _ = parent.add_FrameCreated(&nested, &mut token);
+            }
+            // A navigation is a new document, which names itself again: the old route is stale.
+            let me = this.clone();
+            let navigated = FrameNavigationCompletedEventHandler::create(Box::new(move |_, _| {
+                me.forget(serial);
+                Ok(())
+            }));
+            let _ = frame2.add_NavigationCompleted(&navigated, &mut token);
+            // A frame's messages arrive on the frame, not on the webview, so the sender here is
+            // the frame the answer must be executed in.
+            let me = this.clone();
+            let incoming = FrameWebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    Self::on_message(&me, &args, &PageSource::Frame(serial));
+                }
+                Ok(())
+            }));
+            let _ = frame2.add_WebMessageReceived(&incoming, &mut token);
+            // Bookkeeping only: an entry that outlives its frame is skipped once it stops answering.
+            let me = this.clone();
+            let destroyed = FrameDestroyedEventHandler::create(Box::new(move |_, _| {
+                me.frames.borrow_mut().remove(&serial);
+                me.forget(serial);
+                Ok(())
+            }));
+            let _ = frame.add_Destroyed(&destroyed, &mut token);
+        }
+    }
+
+    fn on_message(
+        this: &Rc<Self>,
+        args: &ICoreWebView2WebMessageReceivedEventArgs,
+        from: &PageSource,
+    ) {
+        let mut message = PWSTR::null();
+        if unsafe { args.TryGetWebMessageAsString(&mut message) }.is_err() {
+            return;
+        }
+        let Ok(request) = serde_json::from_str::<serde_json::Value>(&take_pwstr(message)) else {
+            return;
+        };
+        let Some(name) = request.get("id").and_then(|v| v.as_str()) else { return };
+        let kind = request.get("lb").and_then(|v| v.as_str());
+        if kind == Some(PAGE_HELLO) {
+            // Only the top document may run code that arrived on the webview's own event, so its
+            // name is the one worth remembering.
+            if let PageSource::Main = from {
+                if request.get("top").and_then(serde_json::Value::as_bool) == Some(true) {
+                    *this.main_name.borrow_mut() = Some(name.to_string());
+                }
+            }
+            return;
+        }
+        if kind != Some(PAGE_EVAL) {
+            return;
+        }
+        let code = request.get("code").and_then(|v| v.as_str());
+        let token = request.get("token").and_then(|v| v.as_str());
+        let (Some(code), Some(token)) = (code, token) else { return };
+        let (code, token) = (code.to_string(), token.to_string());
+        match this.target_for(name, from) {
+            Some(target) => {
+                this.routes.borrow_mut().insert(name.to_string(), target.clone());
+                Self::run(this.clone(), target, token, code);
+            }
+            // A frame's message that the webview's own event delivered: find the frame first.
+            None => Self::identify(this, name, token, code),
+        }
+    }
+
+    /// Where code for the document named `name` runs, given what its message arrived on.
+    fn target_for(&self, name: &str, from: &PageSource) -> Option<PageTarget> {
+        match from {
+            PageSource::Frame(serial) => self
+                .frames
+                .borrow()
+                .get(serial)
+                .cloned()
+                .map(|frame| PageTarget::Frame { serial: *serial, frame }),
+            // Never run here what a frame sent: that would evaluate a script in the wrong document.
+            PageSource::Main => (self.main_name.borrow().as_deref() == Some(name))
+                .then_some(PageTarget::Main),
+        }
+    }
+
+    /// Finds the document that names itself `name` by asking each frame which name it holds.
+    fn identify(this: &Rc<Self>, name: &str, token: String, code: String) {
+        let wanted = format!("{name:?}");
+        let plain = name.to_string();
+        let main = this.main.clone();
+        let mut targets = vec![PageTarget::Main];
+        targets.extend(
+            this.frames.borrow().iter().map(|(&serial, frame)| PageTarget::Frame {
+                serial,
+                frame: frame.clone(),
+            }),
+        );
+        for target in targets {
+            let this = this.clone();
+            let wanted = wanted.clone();
+            let plain = plain.clone();
+            let token = token.clone();
+            let code = code.clone();
+            let found = target.clone();
+            let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, value: String| {
+                if result.is_ok() && value == wanted {
+                    this.routes.borrow_mut().insert(plain.clone(), found.clone());
+                    Self::run(this.clone(), found.clone(), token.clone(), code.clone());
+                }
+                Ok(())
+            }));
+            target.run(&main, PAGE_FRAME_ID, &handler);
+        }
+    }
+
+    /// Runs page-realm code in a document and answers the bridge that asked for it.
+    fn run(this: Rc<Self>, target: PageTarget, token: String, code: String) {
+        let deliver = target.clone();
+        let me = this.clone();
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, script: String| {
+            let (error, value) = match result {
+                // An exception inside the code is reported by the bridge, not by this handler.
+                Ok(()) => (None, serde_json::from_str::<serde_json::Value>(&script).ok()),
+                Err(e) => (Some(hresult_message(&e)), None),
+            };
+            let reply = serde_json::json!({
+                "lb": "eval-done",
+                "token": token,
+                "error": error,
+                "value": value,
+            });
+            deliver.post(&me.main, &reply.to_string());
+            Ok(())
+        }));
+        target.run(&this.main, &code, &handler);
+    }
+
+    /// Drops every route of a frame that became a different document.
+    fn forget(&self, serial: u64) {
+        self.routes.borrow_mut().retain(|_, target| match target {
+            PageTarget::Frame { serial: s, .. } => *s != serial,
+            PageTarget::Main => true,
+        });
     }
 }
 
@@ -471,7 +684,7 @@ impl WebView {
                 let _ = s4.SetIsGeneralAutofillEnabled(true);
             }
 
-            install_page_bridge(core)?;
+            PageBridge::install(core)?;
 
             let mut token = 0i64;
 

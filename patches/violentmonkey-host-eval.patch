@@ -1,7 +1,7 @@
 ﻿From e6cb0479ed118477cff5bcce93a08747de53a8e1 Mon Sep 17 00:00:00 2001
 From: Coddy <coddy@local>
 Date: Mon, 30 Nov 2026 19:03:52 +0300
-Subject: [PATCH] Run userscripts through the browser host when
+Subject: [PATCH 1/2] Run userscripts through the browser host when
  chrome.userScripts is missing
 
 WebView2 has no switch for the per-extension 'Allow User Scripts' toggle, so an MV3 build cannot
@@ -477,6 +477,339 @@ index 3692971..2777c8b 100644
      await 0;
      delete toRun[dataKey];
      delete window[winKey];
+-- 
+2.53.0.windows.1
+
+
+From 5115c244b0518fa79fb8d43d635948cc57010a84 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mkso4ka@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 01:25:24 +0300
+Subject: [PATCH 2/2] Keep the injection path working on a host without
+ chrome.userScripts
+
+A WebView2 host has no way to turn on the per-extension "Allow User Scripts"
+switch, so the injector is registered through chrome.scripting and the page
+realm is supplied by the host. This finishes that path:
+
+- frames: the injector already runs in every frame, and a frame's request is
+  now answerable, so a script's code is executed in the frame its page is in;
+- errors: an exception thrown by a userscript is caught where it is raised and
+  logged, instead of disappearing because the host cannot report it;
+- @unwrap: the code must reach the page before `Run` tells the page to run it,
+  so the host-backed injection is awaited;
+- @inject-into content: without chrome.userScripts the content realm cannot
+  compile a code string, so such a script runs through the page realm path;
+- executeScript: falls back to a self-contained relay through the host, which
+  is the only way left to run a code string and get its value back;
+- the MCP connection a user approved is remembered and restored when the
+  service worker starts again;
+- the CSP nonce collector is gone: page code is provided by the host now, so
+  there is no inline script element to give a nonce to.
+---
+ src/background/utils/mcp.js               | 43 +++++++++++++++++
+ src/background/utils/preinject-core.js    | 39 ++++++----------
+ src/background/utils/preinject-prepare.js | 11 ++++-
+ src/common/browser-scripts-api.js         | 57 +++++++++++++++++++++--
+ src/injected/content/inject.js            |  8 ++--
+ src/injected/web/index.js                 |  9 +++-
+ 6 files changed, 131 insertions(+), 36 deletions(-)
+
+diff --git a/src/background/utils/mcp.js b/src/background/utils/mcp.js
+index 264040d..c9afa62 100644
+--- a/src/background/utils/mcp.js
++++ b/src/background/utils/mcp.js
+@@ -32,6 +32,22 @@ let client = null;
+ let status = 'idle';
+ let current = null;
+ 
++/** Where an approved connection is remembered, so a browser restart does not ask again. */
++const S_MCP = 'mcp';
++
++/** Whether this worker already looked for a remembered connection. */
++let restoreTried = false;
++
++async function rememberConnection(record) {
++  try {
++    await chrome.storage.local.set({ [S_MCP]: record });
++  } catch { /* a lost pairing is not worth breaking the connection over */ }
++}
++
++function forgetConnection() {
++  chrome.storage.local.remove(S_MCP).catch(() => {});
++}
++
+ /** Whether an agent may read this tab: the server is up and the user granted the tab */
+ const isObserving = tabId => status === 'open' && hasGrant(tabId);
+ const getObservedTab = src => {
+@@ -62,6 +78,7 @@ addOwnCommands({
+     client?.close();
+     client = current = null;
+     status = 'idle';
++    forgetConnection();
+     dropGrants();
+     clearObserved();
+     clearExecution();
+@@ -166,6 +183,8 @@ export function openMcpAuthorization(tabId) {
+ function connect({ port, token }) {
+   client?.close();
+   current = { port };
++  // Remembered before the attempt: a bridge that is briefly down should still be retried later.
++  storage.base.setOne(S_MCP, { port, token });
+   client = createClient({
+     host: HOST,
+     port,
+@@ -187,6 +206,30 @@ function connect({ port, token }) {
+   client.connect();
+ }
+ 
++/**
++ * Connects to the bridge an earlier session approved. The token is remembered on the extension's
++ * own disk, so the browser restarting does not turn into another confirmation prompt.
++ */
++async function restoreSavedConnection() {
++  if (restoreTried) return;
++  restoreTried = true;
++  let saved;
++  try {
++    ({ [S_MCP]: saved } = await chrome.storage.local.get(S_MCP));
++  } catch {
++    return; /* an unreadable record simply means there is nothing to restore */
++  }
++  if (!(saved?.port > 0 && saved.token) || status !== 'idle') return;
++  /* The bridge this browser runs may start after this worker wakes, so a first attempt can fail
++   * for no reason at all: keep trying for a moment before giving up on the remembered pairing. */
++  for (let attempt = 0; attempt < 10 && status !== 'open'; attempt++) {
++    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000));
++    if (status === 'idle' || status === 'closed') connect(saved);
++  }
++}
++
++restoreSavedConnection();
++
+ function getAliveScript(id) {
+   const script = getScriptById(id);
+   if (!script || script.config.removed) {
+diff --git a/src/background/utils/preinject-core.js b/src/background/utils/preinject-core.js
+index 759be37..c04f6d6 100644
+--- a/src/background/utils/preinject-core.js
++++ b/src/background/utils/preinject-core.js
+@@ -155,20 +155,19 @@ function toggleXhrInject(enable) {
+   }
+ }
+ 
+-function togglePreinject(enable) {
+-  isApplied = enable;
+-  // Using onSendHeaders because onHeadersReceived in Firefox fires *after* content scripts.
+-  // And even in Chrome a site may be so fast that preinject on onHeadersReceived won't be useful.
+-  const onOff = `${enable ? 'add' : 'remove'}Listener`;
+-  const config = enable ? API_CONFIG : undefined;
+-  browser.webRequest.onSendHeaders[onOff](onSendHeaders, config);
+-  if (!isApplied /* remove the listener */
+-  // Firefox needs the 'nonce' detector for its strict-CSP handling. Chromium needs it too now that
+-  // the page realm is the only realm this build can inject into: a script element runs on a strict
+-  // CSP page only with the page's own nonce.
+-  || (__.MV3 || IS_FIREFOX) && !xhrInject && injectInto !== CONTENT) {
+-    API_HEADERS_RECEIVED[onOff](onHeadersReceived, config, config && API_EXTRA);
+-  }
++  function togglePreinject(enable) {
++    isApplied = enable;
++    // Using onSendHeaders because onHeadersReceived in Firefox fires *after* content scripts.
++    // And even in Chrome a site may be so fast that preinject on onHeadersReceived won't be useful.
++    const onOff = `${enable ? 'add' : 'remove'}Listener`;
++    const config = enable ? API_CONFIG : undefined;
++    browser.webRequest.onSendHeaders[onOff](onSendHeaders, config);
++    // Only Firefox needs the header listener: its strict-CSP handling answers with a modified
++    // policy. A Chromium build runs page code through the host bridge instead, which no policy
++    // applies to, so there is nothing to read the headers for.
++    if (!isApplied || IS_FIREFOX && !xhrInject && injectInto !== CONTENT) {
++      API_HEADERS_RECEIVED[onOff](onHeadersReceived, config, config && API_EXTRA);
++    }
+   tabsOnRemoved[onOff](onTabRemoved);
+   browser.tabs.onReplaced[onOff](onTabReplaced);
+   if (!enable) {
+@@ -201,12 +200,6 @@ function onSendHeaders(info) {
+ function onHeadersReceived(info) {
+   const key = getKey(info.url, isTopFrame(info));
+   const bag = cache.get(key);
+-  // Chromium: the page realm is the only realm available in this build, and a strict CSP lets our
+-  // script element run only with the page's own nonce, so it is taken from the headers here.
+-  if (__.MV3 && bag?.[INJECT]?.[SCRIPTS] && !bag[FORCE_CONTENT]) {
+-    const nonce = findCspNonce(info[kResponseHeaders]);
+-    if (nonce) bag[INJECT].nonce = nonce;
+-  }
+   // The INJECT data is normally already in cache if code and values aren't huge
+   if (bag && !bag[FORCE_CONTENT] && bag[INJECT]?.[SCRIPTS] && !skippedTabs[info.tabId]) {
+     const res = xhrInject && prepareXhrBlob(info, bag);
+@@ -216,12 +209,6 @@ function onHeadersReceived(info) {
+   }
+ }
+ 
+-/** The nonce a page allows in its `Content-Security-Policy` scripts, if it has one. */
+-function findCspNonce(headers) {
+-  const h = headers?.find(findCspHeader);
+-  return h?.value.match(NONCE_RE)?.[1];
+-}
+-
+ export function injectContentRealm(toContent, tabId, frameId) {
+   for (const [id, dataKey] of toContent) {
+     const scr = cache.get(S_SCRIPT_PRE + id); // TODO: recreate if expired?
+diff --git a/src/background/utils/preinject-prepare.js b/src/background/utils/preinject-prepare.js
+index 2560cc1..6171314 100644
+--- a/src/background/utils/preinject-prepare.js
++++ b/src/background/utils/preinject-prepare.js
+@@ -1,4 +1,5 @@
+ import { getScriptName, getScriptPrettyUrl, getUniqId, leaseBlobUrl } from '@/common';
++import { canInjectContentAPI } from '@/common/browser-scripts-api';
+ import {
+   __CODE, CACHE_KEYS, HOMEPAGE_URL, kDownloadMode, KNOWN_INJECT_INTO, kOrigTag, kTag, META_STR,
+   METABLOCK_RE, NEWLINE_END_RE, PROMISE, TL_AWAIT, UNWRAP,
+@@ -48,8 +49,14 @@ export const normalizeRealm = val => (
+ export const normalizeScriptRealm = (custom, meta) => (
+   normalizeRealm(custom[INJECT_INTO] || meta[INJECT_INTO])
+ );
++/**
++ * A content realm can only compile a code string where `chrome.userScripts` exists, so without it
++ * a script that asked for one runs in the page realm instead: it loses the isolation, but running
++ * beats not running, and every other part of the injection stays the same. A forced content realm
++ * (an XML document) keeps its own path, where the safety of the document decides.
++ */
+ const isContentRealm = (val, force) => (
+-  val === CONTENT || val === AUTO && force
++  force ? val !== PAGE : val === CONTENT && canInjectContentAPI
+ );
+ 
+ /**
+@@ -287,6 +294,8 @@ export function triageRealms(scripts, forceContent, tabId, frameId, bag) {
+       code = '';
+       toContent.push([scr.id, scr.key.data]);
+     } else {
++      // Asked for the content realm, which this build cannot compile: the page realm runs it.
++      if (scr[INJECT_INTO] === CONTENT) scr[INJECT_INTO] = PAGE;
+       metaStr[0] = '';
+       code = forceContent ? ID_BAD_REALM : scr[__CODE];
+       if (!forceContent) wantsPage = true;
+diff --git a/src/common/browser-scripts-api.js b/src/common/browser-scripts-api.js
+index 03a2541..90c0527 100644
+--- a/src/common/browser-scripts-api.js
++++ b/src/common/browser-scripts-api.js
+@@ -30,6 +30,44 @@ const INJECTOR = {
+ const INJECTED_WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval';"
+   + "style-src * 'unsafe-inline' data: blob:";
+ 
++/**
++ * Runs in the target tab's own isolated world and relays `code` to the page bridge the host
++ * installs. `ExecuteScript` on the host side is not subject to the page's CSP, which is what makes
++ * this the one way left to run a code string without `chrome.userScripts`.
++ *
++ * Serialized by the browser through `toString()`, so it must not refer to anything outside itself.
++ * @param {string} code
++ * @return {Promise<*>}
++ */
++function relayToPage(code) {
++  return new Promise((resolve, reject) => {
++    let bridged = false;
++    const onPong = () => { bridged = true; };
++    window.addEventListener('lb-host-eval-pong', onPong, true);
++    window.dispatchEvent(new CustomEvent('lb-host-eval-ping'));
++    window.removeEventListener('lb-host-eval-pong', onPong, true);
++    if (!bridged) {
++      reject(new Error('The browser host did not install the page bridge'));
++      return;
++    }
++    const token = 'r' + Math.random().toString(36).slice(2) + Date.now().toString(36);
++    const timer = setTimeout(() => stop(null), 5000);
++    const stop = value => {
++      clearTimeout(timer);
++      window.removeEventListener('lb-host-eval-done', onDone, true);
++      resolve(value);
++    };
++    const onDone = evt => {
++      const detail = evt && evt.detail;
++      if (detail && detail.token === token) stop(detail.value === undefined ? null : detail.value);
++    };
++    window.addEventListener('lb-host-eval-done', onDone, true);
++    window.dispatchEvent(new CustomEvent('lb-host-eval', {
++      detail: { token, code },
++    }));
++  });
++}
++
+ export const executeScript = !__.MV3
+   ? async (tabId, code, runAt, frameId) => (await browser.tabs.executeScript(tabId, {
+     code,
+@@ -37,12 +75,21 @@ export const executeScript = !__.MV3
+     [RUN_AT]: runAt,
+   }))[0]
+   : async (tabId, code, runAt, frameId) => {
+-    if (!userScriptsAPI) throw new Error(i18n('userScriptsPermissionNote'));
+-    return (await userScriptsAPI.execute({
+-      js: [{ code }],
+-      injectImmediately: runAt === 'document_start' || !!runAt,
++    if (userScriptsAPI) {
++      return (await userScriptsAPI.execute({
++        js: [{ code }],
++        injectImmediately: runAt === 'document_start' || !!runAt,
++        target: { tabId, frameIds: frameId == null ? undefined : [frameId] },
++      }))[0].result;
++    }
++    // Without `userScripts` the code cannot be compiled in the isolated world at all, so it goes to
++    // the page realm through the host's bridge instead, and the value it evaluates to comes back.
++    const [injected] = await chrome.scripting.executeScript({
+       target: { tabId, frameIds: frameId == null ? undefined : [frameId] },
+-    }))[0].result;
++      func: relayToPage,
++      args: [code],
++    });
++    return injected?.result;
+   };
+ 
+ /**
+diff --git a/src/injected/content/inject.js b/src/injected/content/inject.js
+index 57941f5..236f6c7 100644
+--- a/src/injected/content/inject.js
++++ b/src/injected/content/inject.js
+@@ -292,10 +292,10 @@ function inject(item, iframeCb) {
+   const { code } = item;
+   const isCodeArray = isObject(code);
+   if (hostEvalSupported()) {
+-    hostEval(isCodeArray ? code.join('') : code)
++    // The promise matters for `@unwrap`, whose `Run` must not happen before the code is there.
++    return hostEval(isCodeArray ? code.join('') : code)
+       .then(error => { if (error) log(ERROR, [item.displayName], error); })
+       .then(iframeCb);
+-    return;
+   }
+   const script = makeElem('script', !isCodeArray && code);
+   // Firefox ignores sourceURL comment when a syntax error occurs so we'll print the name manually
+@@ -389,7 +389,9 @@ async function injectPageList(runAt) {
+       tardyQueueCheck([scr]);
+       // Exposing window.vmXXX setter just before running the script to avoid interception
+       if (!scr.meta.unwrap) bridge.post('Plant', scr.key);
+-      inject(scr);
++      // A host-backed page realm answers a task later, so the code is only there afterwards:
++      // `@unwrap` must not tell the page to run a script it has not received yet.
++      await inject(scr);
+       scr.code = '';
+       if (scr.meta.unwrap) Run(scr.id);
+     }
+diff --git a/src/injected/web/index.js b/src/injected/web/index.js
+index 2777c8b..69c5966 100644
+--- a/src/injected/web/index.js
++++ b/src/injected/web/index.js
+@@ -157,5 +157,12 @@ function onCodeSet(fn) {
+     el::remove();
+   }
+   bridge.post('Run', item.id);
+-  wrapper::fn(gm, logging.error);
++  /* The code is run by the host out of band when `chrome.userScripts` is missing, so an exception
++   * thrown by a userscript would otherwise vanish: nothing around this call catches it and the
++   * host only reports its own failures. */
++  try {
++    wrapper::fn(gm, logging.error);
++  } catch (e) {
++    logging.error(e);
++  }
+ }
 -- 
 2.53.0.windows.1
 

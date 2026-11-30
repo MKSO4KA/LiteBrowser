@@ -29,10 +29,25 @@ try {
 
 if (-not (Test-Path (Join-Path $dist 'manifest.json'))) { throw "The build left no manifest in $dist" }
 
+# A manifest version alone does not change when the fork's code does, so a rebuilt extension
+# would never replace the copy an existing install already unpacked. The id below is a hash of the
+# build's own files; the app compares it on startup and reinstalls when it differs.
+$files = Get-ChildItem $dist -Recurse -File | Where-Object { $_.Name -ne 'build-id.txt' } | Sort-Object FullName
+$sha = [System.Security.Cryptography.SHA256]::Create()
+$buffer = New-Object System.Text.StringBuilder
+foreach ($file in $files) {
+    $relative = $file.FullName.Substring($dist.Length).Replace('\', '/')
+    $hash = [System.BitConverter]::ToString($sha.ComputeHash([System.IO.File]::ReadAllBytes($file.FullName))).Replace('-', '')
+    [void]$buffer.Append("$relative $($file.Length) $hash`n")
+}
+$buildId = [System.BitConverter]::ToString(
+    $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($buffer.ToString()))).Replace('-', '').ToLower()
+Set-Content -Path (Join-Path $dist 'build-id.txt') -Value $buildId -NoNewline -Encoding ascii
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path $zip) { Remove-Item $zip -Force }
 [System.IO.Compression.ZipFile]::CreateFromDirectory($dist, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
 $manifest = Get-Content (Join-Path $dist 'manifest.json') -Raw | ConvertFrom-Json
 $size = '{0:N1} MB' -f ((Get-Item $zip).Length / 1MB)
-Write-Host "Packed Violentmonkey $($manifest.version) into $zip ($size)"
+Write-Host "Packed Violentmonkey $($manifest.version) build $($buildId.Substring(0, 12)) into $zip ($size)"

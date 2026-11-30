@@ -76,16 +76,24 @@ Chrome 128+ заворачивает контент-скрипт в CSP изол
   `lb-host-eval-ping` (отвечает `lb-host-eval-pong`, синхронно — это и есть проверка
   доступности) и `lb-host-eval` (`{token, code}`), пересылает запрос хосту через
   `chrome.webview.postMessage`, а ответ `eval-done` возвращает событием `lb-host-eval-done`.
-- `webview.rs::run_page_code` — принимает запрос в `WebMessageReceived`, исполняет код через
-  `ExecuteScript` и отвечает `PostWebMessageAsJson`. Ошибки исполнения `ExecuteScript` не отдаёт
-  (результат `null`), как и в Chrome-пути VM, поэтому скрипты логируют ошибки сами.
-- Мост ставится **только в главный фрейм**: `WebMessageReceived` не сообщает, из какого фрейма
-  пришёл запрос, и код из iframe исполнился бы в главном фрейме. В подфреймах остаётся старый
-  путь, который на строгом CSP просто не выполнится.
+- `webview.rs::PageBridge` — принимает запросы и отвечает в **тот документ, который спросил**.
+  Сообщение подфрейма приходит не в `ICoreWebView2::WebMessageReceived`, а в
+  `ICoreWebView2Frame2::add_WebMessageReceived`; ответ фрейму — `ICoreWebView2Frame2::
+  PostWebMessageAsJson`. Поэтому `AddScriptToExecuteOnDocumentCreated` (он применяется ко всем
+  документам) ставит мост в каждый фрейм, мост называет себя (`window.__lbFrameId`), а `PageBridge`
+  подписывается на `FrameCreated` у webview и у каждого фрейма (`ICoreWebView2Frame7`) и держит
+  маршрут «имя документа → где исполнять». `WebMessageReceived` вебвью считается главным
+  документом, только если имя совпало с тем, что главный документ назвал в `hello`: код фрейма
+  в главном фрейме не исполнится никогда. Навигация фрейма сбрасывает его маршрут,
+  уничтожение — запись.
+- Ошибка внутри исполняемого кода приходит не из `ExecuteScript` (тот отдаёт `null`), а ловится
+  там, где возникает: `try { wrapper::fn(...) } catch (e) { logging.error(e) }` в
+  `src/injected/web/index.js` форка. Наблюдаемый результат — `console.error` со стеком в консоли
+  страницы, как у обычного скрипта.
 
 Что из ограничений можно доделать, какими API и как это проверить — `FUTURE_WORK.md`
-(подфреймы через токен фрейма, текст ошибок исполняемого скрипта, стабильный токен моста,
-и почему `@inject-into content` без `chrome.userScripts` не сделать).
+(почему `@inject-into content` без `chrome.userScripts` не изолировать, почему спаривание MCP
+после перезапуска требует подтверждения, батчинг инъекций).
 
 Сами изменения форка лежат здесь же патчем: `patches/violentmonkey-host-eval.patch`
 (применяется `git am` к чистому апстриму). У форка нет своего репозитория с remote — единственный
