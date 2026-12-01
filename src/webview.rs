@@ -386,10 +386,12 @@ const USERSCRIPT_REALM: &str = include_str!("userscript_realm.js");
 const REALM_WORLD: &str = "lb-realm";
 
 /// Answers one CDP call: what came back goes to the log, because a silently ignored method is the
-/// difference between a realm and a fallback the extension cannot explain.
+/// difference between a realm and a fallback the extension cannot explain. Calls made for every
+/// frame of a page stay quiet unless they fail, or a page with ads would fill the log on its own.
 #[windows::core::implement(ICoreWebView2CallDevToolsProtocolMethodCompletedHandler)]
 struct CdpHandler {
     method: &'static str,
+    verbose: bool,
 }
 
 impl ICoreWebView2CallDevToolsProtocolMethodCompletedHandler_Impl for CdpHandler_Impl {
@@ -402,7 +404,7 @@ impl ICoreWebView2CallDevToolsProtocolMethodCompletedHandler_Impl for CdpHandler
         if errorcode.is_err() {
             // The HRESULT alone is not enough: the body carries the protocol's own complaint.
             log!("cdp {} failed (0x{:08X}): {}", self.method, errorcode.0 as u32, answer);
-        } else {
+        } else if self.verbose {
             log!("cdp {} ok: {}", self.method, answer);
         }
         Ok(())
@@ -411,7 +413,8 @@ impl ICoreWebView2CallDevToolsProtocolMethodCompletedHandler_Impl for CdpHandler
 
 /// Runs one DevTools protocol method on this webview's top-level target, logging what it answered.
 fn cdp(core: &ICoreWebView2, method: &'static str, params: serde_json::Value) {
-    let handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler = CdpHandler { method }.into();
+    let handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler =
+        CdpHandler { method, verbose: true }.into();
     let json = HSTRING::from(params.to_string());
     let issued = unsafe { core.CallDevToolsProtocolMethod(&HSTRING::from(method), &json, &handler) };
     if let Err(e) = issued {
@@ -419,13 +422,36 @@ fn cdp(core: &ICoreWebView2, method: &'static str, params: serde_json::Value) {
     }
 }
 
+/// Runs one DevTools protocol method inside an attached CDP session — a frame's own target, which a
+/// command on the page target never reaches.
+fn cdp_session(core: &ICoreWebView2, session: &str, method: &'static str, params: serde_json::Value) {
+    let Ok(wv11) = core.cast::<ICoreWebView2_11>() else {
+        log!("cdp {method} for a frame session: this WebView2 cannot reach sessions");
+        return;
+    };
+    let handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler =
+        CdpHandler { method, verbose: false }.into();
+    let issued = unsafe {
+        wv11.CallDevToolsProtocolMethodForSession(
+            &HSTRING::from(session),
+            &HSTRING::from(method),
+            &HSTRING::from(params.to_string()),
+            &handler,
+        )
+    };
+    if let Err(e) = issued {
+        log!("cdp {method} for a frame session refused: {}", hresult_message(&e));
+    }
+}
+
+/// The CDP event that reports a target attached to this webview: a cross-site iframe is one.
+const TARGET_ATTACHED: &str = "Target.attachedToTarget";
+
 /// Installs the realm the extension compiles `@inject-into content` scripts in.
 ///
 /// `Page.addScriptToEvaluateOnNewDocument` is the only way to have code in an isolated world before
 /// the page's own scripts: the page's CSP does not apply there and `eval` works, so a userscript
-/// text becomes a running script without `chrome.userScripts`. The world covers the top document
-/// only — a cross-origin iframe is a CDP target of its own — so inside frames such a script still
-/// runs the way it did before (see `plans/isolated-userscript-realm.plan.md`, stage 3).
+/// text becomes a running script without `chrome.userScripts`.
 fn install_userscript_realm(core: &ICoreWebView2) {
     // WebView2 runs its own agent for this target, and a domain it has not opened ignores commands
     // without saying so; the page domain carries nothing but frame bookkeeping we do not subscribe
@@ -434,6 +460,64 @@ fn install_userscript_realm(core: &ICoreWebView2) {
     cdp(core, "Page.addScriptToEvaluateOnNewDocument", serde_json::json!({
         "source": USERSCRIPT_REALM,
         "worldName": REALM_WORLD,
+    }));
+    follow_frame_targets(core);
+}
+
+/// Puts the same realm into every cross-site frame of this webview.
+///
+/// A page-level installation reaches the top document and the frames that share its process; a
+/// cross-site frame runs in a CDP target of its own, where a command issued on the page target never
+/// arrives. Auto-attach with `waitForDebuggerOnStart` pauses such a frame before its document runs,
+/// which is what makes the realm exist before the extension's content script asks for it — the other
+/// order leaves the script with no realm and a fallback to the page.
+fn follow_frame_targets(core: &ICoreWebView2) {
+    let Ok(receiver) = (unsafe { core.GetDevToolsProtocolEventReceiver(&HSTRING::from(TARGET_ATTACHED)) })
+    else {
+        log!("frame realms: no {TARGET_ATTACHED} receiver");
+        return;
+    };
+    let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |webview, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut json = PWSTR::null();
+        unsafe { args.ParameterObjectAsJson(&mut json)? };
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(&take_pwstr(json)) else {
+            return Ok(());
+        };
+        let Some(session) = event.get("sessionId").and_then(serde_json::Value::as_str) else {
+            return Ok(());
+        };
+        let Some(webview) = webview else { return Ok(()) };
+        let field = |name: &str| event.pointer(name).and_then(serde_json::Value::as_str).unwrap_or_default();
+        if field("/targetInfo/type") == "iframe" {
+            debug!("frame realm: installing into {}", field("/targetInfo/url"));
+            cdp_session(&webview, session, "Page.enable", serde_json::json!({}));
+            cdp_session(&webview, session, "Page.addScriptToEvaluateOnNewDocument", serde_json::json!({
+                "source": USERSCRIPT_REALM,
+                "worldName": REALM_WORLD,
+            }));
+        }
+        // A paused target that is not told to go on loads nothing at all, so it is always resumed —
+        // also when it turned out to be something other than a frame.
+        if event.get("waitingForDebugger").and_then(serde_json::Value::as_bool) == Some(true) {
+            cdp_session(&webview, session, "Runtime.runIfWaitingForDebugger", serde_json::json!({}));
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    unsafe {
+        if let Err(e) = receiver.add_DevToolsProtocolEventReceived(&handler, &mut token) {
+            log!("frame realms: cannot subscribe: {}", hresult_message(&e));
+            return;
+        }
+    }
+    // Only iframes are followed: a worker is never paused for us and needs no realm, and the page
+    // target itself is already covered by the installation above.
+    cdp(core, "Target.setAutoAttach", serde_json::json!({
+        "autoAttach": true,
+        "waitForDebuggerOnStart": true,
+        "flatten": true,
+        "filter": [{ "type": "iframe" }],
     }));
 }
 
