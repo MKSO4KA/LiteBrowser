@@ -8,12 +8,14 @@
 // the page's CSP. This bridge is the way in: it relays the extension's page-realm code to the host
 // over DOM events and WebView2 messaging, and the host runs it.
 //
+// This file is also the only way out of a document: an isolated world has no `chrome.webview` of
+// its own, so the extension cannot reach the host except from here.
+//
 // The extension detects the bridge with a ping and gets a synchronous answer, because a DOM event
 // dispatch runs its listeners before it returns.
 //
-// A userscript runs in the frame its page lives in, so this file runs in every frame and names
-// itself: WebView2 reports that a message came from this webview, not from which frame, so the
-// host finds the frame by the name below before it answers.
+// Nothing here says which document it is: the host learns that from the event the message arrives
+// on, which is the frame's own for a frame and the webview's for the top document.
 (() => {
   const wv = window.chrome && window.chrome.webview;
   if (!wv || typeof wv.postMessage !== 'function' || typeof wv.addEventListener !== 'function') return;
@@ -22,10 +24,6 @@
   const PONG = 'lb-host-eval-pong';
   const REQUEST = 'lb-host-eval';
   const RESPONSE = 'lb-host-eval-done';
-
-  // Read back by the host to tell this frame apart from its siblings.
-  const frameId = Math.random().toString(36).slice(2) + Date.now().toString(36);
-  window.__lbFrameId = frameId;
 
   /** The request being relayed, so an uncaught error inside it is reported with the reply. */
   let running = null;
@@ -73,19 +71,10 @@
     if (!detail || typeof detail.code !== 'string') return;
     running = { token: detail.token, error: null };
     try {
-      wv.postMessage(JSON.stringify({ lb: 'eval', id: frameId, token: detail.token, code: detail.code }));
+      wv.postMessage(JSON.stringify({ lb: 'eval', token: detail.token, code: detail.code }));
     } catch (e) {
       running = null;
       reply(detail.token, String((e && e.message) || e));
     }
   }, true);
-
-  // Told who this frame is; the host can now route requests here instead of rejecting them.
-  wv.postMessage(JSON.stringify({
-    lb: 'hello',
-    id: frameId,
-    url: location.href,
-    // Only the top document may run code that arrives on the webview's own message event.
-    top: window === window.top,
-  }));
 })();

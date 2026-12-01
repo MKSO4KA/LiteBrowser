@@ -15,7 +15,7 @@ use webview2_com::{
     BrowserExtensionEnableCompletedHandler, CapturePreviewCompletedHandler,
     ContainsFullScreenElementChangedEventHandler,
     ExecuteScriptCompletedHandler, FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler,
-    FrameDestroyedEventHandler, FrameNavigationCompletedEventHandler,
+    FrameDestroyedEventHandler,
     FrameWebMessageReceivedEventHandler,
     GetProcessExtendedInfosCompletedHandler,
     BrowserExtensionRemoveCompletedHandler, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
@@ -371,13 +371,8 @@ pub fn create_controller(
 /// provide the only realm where a userscript can still be evaluated.
 const PAGE_BRIDGE: &str = include_str!("page_bridge.js");
 
-/// The `lb` field of a request the page bridge relays from the extension.
+/// The `lb` field of a request the page bridge relays from the extension, and of the answer to it.
 const PAGE_EVAL: &str = "eval";
-/// The `lb` field of the message a bridge sends to name its own frame.
-const PAGE_HELLO: &str = "hello";
-
-/// The name a document keeps in its own world for the host to read back.
-const PAGE_FRAME_ID: &str = "window.__lbFrameId";
 
 /// The isolated world a userscript can be compiled in: the file says why it has to exist.
 const USERSCRIPT_REALM: &str = include_str!("userscript_realm.js");
@@ -532,7 +527,7 @@ enum PageSource {
 #[derive(Clone)]
 enum PageTarget {
     Main,
-    /// `serial` is the bridge's own bookkeeping id, used to drop the routes of a navigated frame.
+    /// `serial` is the bridge's own bookkeeping id; it says which frame of a page this is.
     Frame { serial: u64, frame: ICoreWebView2Frame2 },
 }
 
@@ -565,20 +560,17 @@ impl PageTarget {
 /// is not subject to the page's CSP, which is what makes a userscript possible at all on a site
 /// with a strict policy.
 ///
-/// A userscript runs in the frame its page lives in, and WebView2 reports a message from this
-/// webview without saying which frame sent it — `ExecuteScript` on the webview always runs in the
-/// top document. So each document names itself on the way in ([`PAGE_FRAME_ID`]), and a request
-/// whose name is not known yet is held until the frame that answers to it is found.
+/// The bridge is also the only way in: an isolated world has no `chrome.webview` of its own
+/// (measured), so a request can only leave a document from its own world.
+///
+/// Which document asked needs no bookkeeping: WebView2 reports a message a frame sends on that
+/// frame's own event, and the webview's own event carries the top document only (measured, both for
+/// a same-process and for a cross-site frame). So the sender of the event *is* the answer's target.
 struct PageBridge {
     main: ICoreWebView2,
-    /// The name the top document gave itself, so a message that arrives on the webview's own event
-    /// can be told apart from one a frame sent.
-    main_name: RefCell<Option<String>>,
     /// Iframes by serial; a nested one is only reported through its parent.
     frames: RefCell<HashMap<u64, ICoreWebView2Frame2>>,
     next_frame: Cell<u64>,
-    /// A document's name, once it was found, to where its code runs.
-    routes: RefCell<HashMap<String, PageTarget>>,
 }
 
 impl PageBridge {
@@ -586,10 +578,8 @@ impl PageBridge {
     fn install(core: &ICoreWebView2) -> windows::core::Result<Rc<Self>> {
         let bridge = Rc::new(Self {
             main: core.clone(),
-            main_name: RefCell::new(None),
             frames: RefCell::new(HashMap::new()),
             next_frame: Cell::new(0),
-            routes: RefCell::new(HashMap::new()),
         });
         let installed = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|result, _| {
             if let Err(e) = result {
@@ -643,13 +633,6 @@ impl PageBridge {
                 }));
                 let _ = parent.add_FrameCreated(&nested, &mut token);
             }
-            // A navigation is a new document, which names itself again: the old route is stale.
-            let me = this.clone();
-            let navigated = FrameNavigationCompletedEventHandler::create(Box::new(move |_, _| {
-                me.forget(serial);
-                Ok(())
-            }));
-            let _ = frame2.add_NavigationCompleted(&navigated, &mut token);
             // A frame's messages arrive on the frame, not on the webview, so the sender here is
             // the frame the answer must be executed in.
             let me = this.clone();
@@ -664,7 +647,6 @@ impl PageBridge {
             let me = this.clone();
             let destroyed = FrameDestroyedEventHandler::create(Box::new(move |_, _| {
                 me.frames.borrow_mut().remove(&serial);
-                me.forget(serial);
                 Ok(())
             }));
             let _ = frame.add_Destroyed(&destroyed, &mut token);
@@ -683,77 +665,29 @@ impl PageBridge {
         let Ok(request) = serde_json::from_str::<serde_json::Value>(&take_pwstr(message)) else {
             return;
         };
-        let Some(name) = request.get("id").and_then(|v| v.as_str()) else { return };
-        let kind = request.get("lb").and_then(|v| v.as_str());
-        if kind == Some(PAGE_HELLO) {
-            // Only the top document may run code that arrived on the webview's own event, so its
-            // name is the one worth remembering.
-            if let PageSource::Main = from {
-                if request.get("top").and_then(serde_json::Value::as_bool) == Some(true) {
-                    *this.main_name.borrow_mut() = Some(name.to_string());
-                }
-            }
-            return;
-        }
-        if kind != Some(PAGE_EVAL) {
+        let Some(kind) = request.get("lb").and_then(|v| v.as_str()) else { return };
+        if kind != PAGE_EVAL {
             return;
         }
         let code = request.get("code").and_then(|v| v.as_str());
         let token = request.get("token").and_then(|v| v.as_str());
         let (Some(code), Some(token)) = (code, token) else { return };
         let (code, token) = (code.to_string(), token.to_string());
-        match this.target_for(name, from) {
-            Some(target) => {
-                this.routes.borrow_mut().insert(name.to_string(), target.clone());
-                Self::run(this.clone(), target, token, code);
-            }
-            // A frame's message that the webview's own event delivered: find the frame first.
-            None => Self::identify(this, name, token, code),
+        if let Some(target) = this.target_for(from) {
+            Self::run(this.clone(), target, token, code);
         }
     }
 
-    /// Where code for the document named `name` runs, given what its message arrived on.
-    fn target_for(&self, name: &str, from: &PageSource) -> Option<PageTarget> {
+    /// Where the code runs: the document whose event carried the request.
+    fn target_for(&self, from: &PageSource) -> Option<PageTarget> {
         match from {
+            PageSource::Main => Some(PageTarget::Main),
             PageSource::Frame(serial) => self
                 .frames
                 .borrow()
                 .get(serial)
                 .cloned()
                 .map(|frame| PageTarget::Frame { serial: *serial, frame }),
-            // Never run here what a frame sent: that would evaluate a script in the wrong document.
-            PageSource::Main => (self.main_name.borrow().as_deref() == Some(name))
-                .then_some(PageTarget::Main),
-        }
-    }
-
-    /// Finds the document that names itself `name` by asking each frame which name it holds.
-    fn identify(this: &Rc<Self>, name: &str, token: String, code: String) {
-        let wanted = format!("{name:?}");
-        let plain = name.to_string();
-        let main = this.main.clone();
-        let mut targets = vec![PageTarget::Main];
-        targets.extend(
-            this.frames.borrow().iter().map(|(&serial, frame)| PageTarget::Frame {
-                serial,
-                frame: frame.clone(),
-            }),
-        );
-        for target in targets {
-            let this = this.clone();
-            let wanted = wanted.clone();
-            let plain = plain.clone();
-            let token = token.clone();
-            let code = code.clone();
-            let found = target.clone();
-            let handler = ExecuteScriptCompletedHandler::create(Box::new(move |result, value: String| {
-                if result.is_ok() && value == wanted {
-                    this.routes.borrow_mut().insert(plain.clone(), found.clone());
-                    Self::run(this.clone(), found.clone(), token.clone(), code.clone());
-                }
-                Ok(())
-            }));
-            target.run(&main, PAGE_FRAME_ID, &handler);
         }
     }
 
@@ -777,14 +711,6 @@ impl PageBridge {
             Ok(())
         }));
         target.run(&this.main, &code, &handler);
-    }
-
-    /// Drops every route of a frame that became a different document.
-    fn forget(&self, serial: u64) {
-        self.routes.borrow_mut().retain(|_, target| match target {
-            PageTarget::Frame { serial: s, .. } => *s != serial,
-            PageTarget::Main => true,
-        });
     }
 }
 

@@ -76,20 +76,20 @@ Chrome 128+ заворачивает контент-скрипт в CSP изол
 
 - `src/page_bridge.js` — крошечный скрипт в мир страницы, ставится
   `ICoreWebView2::AddScriptToExecuteOnDocumentCreated` при создании каждой webview
-  (`webview.rs::install_page_bridge`, вызывается из `WebView::attach`). Слушает DOM-события
+  (`webview.rs::PageBridge::install`, вызывается из `WebView::attach`). Слушает DOM-события
   `lb-host-eval-ping` (отвечает `lb-host-eval-pong`, синхронно — это и есть проверка
   доступности) и `lb-host-eval` (`{token, code}`), пересылает запрос хосту через
   `chrome.webview.postMessage`, а ответ `eval-done` возвращает событием `lb-host-eval-done`.
+  Это единственный выход из документа: в изолированном мире расширения `chrome.webview` нет
+  (проверено в живом контент-скрипте), поэтому контент-скрипт сам до хоста не достучится.
 - `webview.rs::PageBridge` — принимает запросы и отвечает в **тот документ, который спросил**.
-  Сообщение подфрейма приходит не в `ICoreWebView2::WebMessageReceived`, а в
-  `ICoreWebView2Frame2::add_WebMessageReceived`; ответ фрейму — `ICoreWebView2Frame2::
-  PostWebMessageAsJson`. Поэтому `AddScriptToExecuteOnDocumentCreated` (он применяется ко всем
-  документам) ставит мост в каждый фрейм, мост называет себя (`window.__lbFrameId`), а `PageBridge`
-  подписывается на `FrameCreated` у webview и у каждого фрейма (`ICoreWebView2Frame7`) и держит
-  маршрут «имя документа → где исполнять». `WebMessageReceived` вебвью считается главным
-  документом, только если имя совпало с тем, что главный документ назвал в `hello`: код фрейма
-  в главном фрейме не исполнится никогда. Навигация фрейма сбрасывает его маршрут,
-  уничтожение — запись.
+  Никакой идентификации для этого не нужно: сообщение подфрейма приходит не в
+  `ICoreWebView2::WebMessageReceived`, а в `ICoreWebView2Frame2::add_WebMessageReceived`
+  (проверено и для same-process, и для кросс-доменного фрейма), а событие webview несёт только
+  верхний документ — значит отправитель события и есть цель ответа. Раньше здесь жили
+  `window.__lbFrameId`, `hello` и маршруты, теперь нет. `PageBridge` подписывается на
+  `FrameCreated` у webview и у каждого фрейма (`ICoreWebView2Frame7`) и держит карту
+  «серийник → фрейм»; уничтожение фрейма убирает запись.
 - Ошибка внутри исполняемого кода приходит не из `ExecuteScript` (тот отдаёт `null`), а ловится
   там, где возникает: `try { wrapper::fn(...) } catch (e) { logging.error(e) }` в
   `src/injected/web/index.js` форка. Наблюдаемый результат — `console.error` со стеком в консоли
