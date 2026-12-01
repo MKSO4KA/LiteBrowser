@@ -62,14 +62,6 @@ fn shared(token: String) -> Arc<Mutex<Shared>> {
     .clone()
 }
 
-/// Prepares the bridge's state without a listener of its own.
-///
-/// The MCP endpoint carries the extension's socket too, so that a client is configured with one
-/// port; the standalone listener below stays for a browser whose MCP endpoint is turned off.
-pub fn prepare(token: String) {
-    let _ = shared(token);
-}
-
 /// Names the port the MCP endpoint bound, so [`connect_url`] points the extension at that one.
 pub fn set_mcp_port(port: u16) {
     if let Some(shared) = SHARED.get() {

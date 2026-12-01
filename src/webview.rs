@@ -527,8 +527,7 @@ enum PageSource {
 #[derive(Clone)]
 enum PageTarget {
     Main,
-    /// `serial` is the bridge's own bookkeeping id; it says which frame of a page this is.
-    Frame { serial: u64, frame: ICoreWebView2Frame2 },
+    Frame(ICoreWebView2Frame2),
 }
 
 impl PageTarget {
@@ -537,7 +536,7 @@ impl PageTarget {
         let _ = unsafe {
             match self {
                 Self::Main => main.ExecuteScript(&js, handler),
-                Self::Frame { frame, .. } => frame.ExecuteScript(&js, handler),
+                Self::Frame(frame) => frame.ExecuteScript(&js, handler),
             }
         };
     }
@@ -547,7 +546,7 @@ impl PageTarget {
         let _ = unsafe {
             match self {
                 Self::Main => main.PostWebMessageAsJson(&json),
-                Self::Frame { frame, .. } => frame.PostWebMessageAsJson(&json),
+                Self::Frame(frame) => frame.PostWebMessageAsJson(&json),
             }
         };
     }
@@ -682,12 +681,7 @@ impl PageBridge {
     fn target_for(&self, from: &PageSource) -> Option<PageTarget> {
         match from {
             PageSource::Main => Some(PageTarget::Main),
-            PageSource::Frame(serial) => self
-                .frames
-                .borrow()
-                .get(serial)
-                .cloned()
-                .map(|frame| PageTarget::Frame { serial: *serial, frame }),
+            PageSource::Frame(serial) => self.frames.borrow().get(serial).cloned().map(PageTarget::Frame),
         }
     }
 
