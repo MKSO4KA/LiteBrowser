@@ -16,8 +16,9 @@ use tungstenite::Message;
 /// How long a `call` waits for the extension's answer. The MCP layer waits longer than this, so
 /// a hung call reports its own reason instead of the generic "browser did not reply in time".
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
-/// The bridge tries this port first, then walks up a little; the extension's stored connection
-/// breaks when the port changes, but the connect link in the settings page always has the real one.
+/// The bridge tries this port first, then the one it used last time, then walks up a little: the
+/// extension remembers the port it approved, so a port that moves for no reason costs the user a
+/// re-pairing. The connect link in the settings page always carries the real one.
 const BASE_PORT: u16 = 29527;
 const PORT_ATTEMPTS: u16 = 10;
 
@@ -40,6 +41,9 @@ struct Shared {
     next_id: u64,
     /// The address the listener ended up on, for the connect link.
     bound: Option<SocketAddr>,
+    /// The port the MCP endpoint bound: it carries the extension's socket as well when it is
+    /// enabled, and that is the port the connect link should name.
+    mcp_port: Option<u16>,
 }
 
 static SHARED: OnceLock<Arc<Mutex<Shared>>> = OnceLock::new();
@@ -52,21 +56,67 @@ fn shared(token: String) -> Arc<Mutex<Shared>> {
             replies: HashMap::new(),
             next_id: 0,
             bound: None,
+            mcp_port: None,
         }))
     })
     .clone()
 }
 
-/// Starts listening on loopback (walking up from [`BASE_PORT`] when it is taken) and serves the
-/// bridge until the process exits. Returns the address it actually bound.
-pub fn serve(token: String) -> std::io::Result<SocketAddr> {
+/// Prepares the bridge's state without a listener of its own.
+///
+/// The MCP endpoint carries the extension's socket too, so that a client is configured with one
+/// port; the standalone listener below stays for a browser whose MCP endpoint is turned off.
+pub fn prepare(token: String) {
+    let _ = shared(token);
+}
+
+/// Names the port the MCP endpoint bound, so [`connect_url`] points the extension at that one.
+pub fn set_mcp_port(port: u16) {
+    if let Some(shared) = SHARED.get() {
+        shared.lock().unwrap().mcp_port = Some(port);
+    }
+}
+
+/// Serves one connection whose WebSocket handshake the MCP listener has already completed.
+pub fn attach(stream: TcpStream) {
+    let Some(shared) = SHARED.get().cloned() else { return };
+    // Only the machine's own processes may connect at all.
+    if !stream.peer_addr().map(|a| a.ip().is_loopback()).unwrap_or(false) {
+        return;
+    }
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+    std::thread::spawn(move || {
+        let sock = tungstenite::WebSocket::from_raw_socket(
+            stream,
+            tungstenite::protocol::Role::Server,
+            None,
+        );
+        run_socket(sock, shared);
+    });
+}
+
+/// Starts listening on loopback and serves the bridge until the process exits. Returns the address
+/// it actually bound.
+///
+/// The port is chosen in a fixed order — [`BASE_PORT`], then the port recorded in `port_file` (the
+/// one this bridge used last run, which is the one the extension may have approved), then a few
+/// neighbours — and the result is written back, so an unchanged machine keeps the same port.
+pub fn serve(token: String, port_file: &std::path::Path) -> std::io::Result<SocketAddr> {
     let shared = shared(token);
     let host = IpAddr::from([127, 0, 0, 1]);
-    let mut last_err = None;
-    let listener = (0..PORT_ATTEMPTS)
-        .find_map(|i| TcpListener::bind(SocketAddr::new(host, BASE_PORT + i)).ok())
-        .ok_or_else(|| last_err.take().unwrap_or_else(|| std::io::Error::other("все порты моста заняты")))?;
+    let remembered = std::fs::read_to_string(port_file)
+        .ok()
+        .and_then(|text| text.trim().parse::<u16>().ok());
+    let mut candidates = vec![BASE_PORT];
+    candidates.extend(remembered.filter(|p| *p != BASE_PORT));
+    candidates.extend((0..PORT_ATTEMPTS).map(|i| BASE_PORT + i).filter(|p| *p != BASE_PORT));
+    candidates.dedup();
+    let listener = candidates
+        .into_iter()
+        .find_map(|port| TcpListener::bind(SocketAddr::new(host, port)).ok())
+        .ok_or_else(|| std::io::Error::other("все порты моста заняты"))?;
     let bound = listener.local_addr()?;
+    let _ = crate::paths::write_atomic(port_file, bound.port().to_string().as_bytes());
     shared.lock().unwrap().bound = Some(bound);
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -79,11 +129,14 @@ pub fn serve(token: String) -> std::io::Result<SocketAddr> {
 }
 
 /// The `mcp_connect` link the user opens to pair the extension with this bridge.
+///
+/// The port is the MCP endpoint's when it is running, because that listener carries the
+/// extension's socket too; otherwise it is the bridge's own.
 pub fn connect_url() -> Option<String> {
     let shared = SHARED.get()?;
     let s = shared.lock().unwrap();
-    let bound = s.bound?;
-    Some(format!("https://violentmonkey.github.io/mcp_connect?port={}&token={}", bound.port(), s.token))
+    let port = s.mcp_port.or(s.bound.map(|b| b.port()))?;
+    Some(format!("https://violentmonkey.github.io/mcp_connect?port={}&token={}", port, s.token))
 }
 
 /// Calls one of the extension's tools and waits for its result.
@@ -201,13 +254,18 @@ fn handle_connection(stream: TcpStream, shared: Arc<Mutex<Shared>>) {
         return;
     }
     let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
-    let mut sock = match tungstenite::accept(stream) {
+    let sock = match tungstenite::accept(stream) {
         Ok(sock) => sock,
         Err(e) => {
             log_handshake(&e);
             return;
         }
     };
+    run_socket(sock, shared);
+}
+
+/// The connection loop once a WebSocket is open, whichever listener carried it.
+fn run_socket(mut sock: tungstenite::WebSocket<TcpStream>, shared: Arc<Mutex<Shared>>) {
     let (out_tx, out_rx) = mpsc::channel::<Message>();
     let me = std::thread::current().id();
     loop {
@@ -261,6 +319,7 @@ mod tests {
             replies: HashMap::new(),
             next_id: 0,
             bound: None,
+            mcp_port: None,
         }))
     }
 

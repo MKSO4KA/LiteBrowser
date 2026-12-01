@@ -35,27 +35,45 @@ pub enum Call {
 /// Runs a [`Call`] and returns its result, or a message explaining why it could not run.
 pub type Dispatcher = Arc<dyn Fn(Call) -> Result<Value, String> + Send + Sync>;
 
+/// Takes over a connection whose WebSocket handshake the endpoint has just completed.
+///
+/// The Violentmonkey bridge wants the extension's socket on the same port an MCP client is
+/// configured with, and this is how the two share one listener.
+pub type WsSink = Arc<dyn Fn(TcpStream) + Send + Sync>;
+
 pub const SERVER_NAME: &str = "litebrowser";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
 
 /// Starts the server on `addr` (port 0 picks a free one) and returns the address it actually bound.
-/// The listener thread runs until the process exits.
-pub fn serve(addr: SocketAddr, token: String, dispatch: Dispatcher) -> std::io::Result<SocketAddr> {
+/// The listener thread runs until the process exits. `on_upgrade`, when given, carries the
+/// extension's WebSocket on this same port.
+pub fn serve(
+    addr: SocketAddr,
+    token: String,
+    dispatch: Dispatcher,
+    on_upgrade: Option<WsSink>,
+) -> std::io::Result<SocketAddr> {
     let listener = TcpListener::bind(addr)?;
     let bound = listener.local_addr()?;
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let token = token.clone();
             let dispatch = dispatch.clone();
+            let on_upgrade = on_upgrade.clone();
             // One connection at a time is plenty for a single LLM session, but a slow page should
             // not wedge the listener, so each connection gets its own thread.
-            std::thread::spawn(move || handle_connection(stream, &token, &dispatch));
+            std::thread::spawn(move || handle_connection(stream, &token, &dispatch, on_upgrade.as_ref()));
         }
     });
     Ok(bound)
 }
 
-fn handle_connection(stream: TcpStream, token: &str, dispatch: &Dispatcher) {
+fn handle_connection(
+    stream: TcpStream,
+    token: &str,
+    dispatch: &Dispatcher,
+    on_upgrade: Option<&WsSink>,
+) {
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
         Err(_) => return,
@@ -65,6 +83,19 @@ fn handle_connection(stream: TcpStream, token: &str, dispatch: &Dispatcher) {
         let _ = write_response(&mut out, 400, "application/json", b"{}");
         return;
     };
+    // The extension asks for a WebSocket upgrade on the same port: hand it over once the
+    // handshake is written, and it speaks its own protocol from there.
+    if request.upgrade.is_some() {
+        let (Some(sink), Some(key)) = (on_upgrade, request.ws_key.as_deref()) else {
+            let _ = write_response(&mut out, 400, "text/plain", b"adapter not available on this port");
+            return;
+        };
+        if write_upgrade(&mut out, key).is_err() {
+            return;
+        }
+        sink(out);
+        return;
+    }
     if request.path.trim_end_matches('/') != format!("/mcp/{token}") {
         let _ = write_response(&mut out, 404, "text/plain", b"not found");
         return;
@@ -94,6 +125,10 @@ struct Request {
     method: String,
     path: String,
     body: String,
+    /// The `Upgrade` header, when the client asked for a WebSocket.
+    upgrade: Option<String>,
+    /// The `Sec-WebSocket-Key` that answer has to be derived from.
+    ws_key: Option<String>,
 }
 
 fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
@@ -104,6 +139,8 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
     let path = parts.next()?.to_string();
 
     let mut content_length = 0usize;
+    let mut upgrade = None;
+    let mut ws_key = None;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line).ok()? == 0 {
@@ -114,8 +151,13 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
             break;
         }
         if let Some((name, value)) = line.split_once(':') {
+            let value = value.trim();
             if name.eq_ignore_ascii_case("content-length") {
-                content_length = value.trim().parse().unwrap_or(0);
+                content_length = value.parse().unwrap_or(0);
+            } else if name.eq_ignore_ascii_case("upgrade") {
+                upgrade = Some(value.to_string());
+            } else if name.eq_ignore_ascii_case("sec-websocket-key") {
+                ws_key = Some(value.to_string());
             }
         }
     }
@@ -123,7 +165,35 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
     if !body.is_empty() {
         reader.read_exact(&mut body).ok()?;
     }
-    Some(Request { method, path, body: String::from_utf8_lossy(&body).into_owned() })
+    Some(Request {
+        method,
+        path,
+        body: String::from_utf8_lossy(&body).into_owned(),
+        upgrade,
+        ws_key,
+    })
+}
+
+/// Answers a WebSocket handshake, so the extension can use this port as its own.
+fn write_upgrade(out: &mut TcpStream, key: &str) -> std::io::Result<()> {
+    let header = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {}\r\n\r\n",
+        ws_accept(key)
+    );
+    out.write_all(header.as_bytes())?;
+    out.flush()
+}
+
+/// The `Sec-WebSocket-Accept` value RFC 6455 requires: the client's key, our GUID, SHA-1, base64.
+fn ws_accept(key: &str) -> String {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine as _;
+    use sha1::{Digest, Sha1};
+    let mut sha1 = Sha1::new();
+    sha1.update(key.as_bytes());
+    sha1.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    STANDARD.encode(sha1.finalize())
 }
 
 fn write_response(out: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) -> std::io::Result<()> {
@@ -557,7 +627,7 @@ mod tests {
     fn the_endpoint_requires_the_token_and_answers_json_rpc() {
         let (dispatch, _) = recorder();
         let token = generate_token();
-        let addr = serve((Ipv4Addr::LOCALHOST, 0).into(), token.clone(), dispatch).unwrap();
+        let addr = serve((Ipv4Addr::LOCALHOST, 0).into(), token.clone(), dispatch, None).unwrap();
 
         let post = |path: &str, body: &str| -> String {
             let mut stream = TcpStream::connect(addr).unwrap();

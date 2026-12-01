@@ -48,9 +48,17 @@ impl Paths {
     pub fn mcp_token(&self) -> PathBuf {
         self.root.join("mcp-token.txt")
     }
+    /// The MCP endpoint port from the last run, so a client configured with the URL keeps working.
+    pub fn mcp_port(&self) -> PathBuf {
+        self.root.join("mcp-port.txt")
+    }
     /// The Violentmonkey bridge token, kept across runs so the stored pairing stays valid.
     pub fn vm_token(&self) -> PathBuf {
         self.root.join("vm-token.txt")
+    }
+    /// The port the Violentmonkey bridge used last run, so it keeps the one the extension approved.
+    pub fn vm_port(&self) -> PathBuf {
+        self.root.join("vm-port.txt")
     }
     pub fn log(&self) -> PathBuf {
         self.root.join("litebrowser.log")

@@ -356,19 +356,42 @@ fn start_mcp_server() {
     let token = mcp::load_or_create_token(&paths.mcp_token());
     // Kept across runs: Violentmonkey remembers the pairing for the token it approved, so a new
     // token each launch would ask the user to approve again.
-    match crate::vm_bridge::serve(mcp::load_or_create_token(&paths.vm_token())) {
-        Ok(bound) => {
-            log!("Violentmonkey bridge listening on 127.0.0.1:{} ({})", bound.port(), crate::vm_bridge::connect_url().unwrap_or_default());
-            APP.with(|cell| {
-                if let Some(app) = cell.borrow().as_ref() {
-                    app.ui.set_vm_connect_url(crate::vm_bridge::connect_url().unwrap_or_default().into());
-                }
-            });
-        }
+    // The listener is started first, so an MCP endpoint that cannot bind does not take the
+    // extension's socket with it. The pairing link is logged after the MCP block: that listener
+    // carries the same socket, and it is the port the link should name.
+    match crate::vm_bridge::serve(mcp::load_or_create_token(&paths.vm_token()), &paths.vm_port()) {
+        Ok(bound) => debug!("Violentmonkey bridge listening on 127.0.0.1:{}", bound.port()),
         Err(e) => log!("Violentmonkey bridge failed to start: {e}"),
     }
-    match mcp::serve((host, port).into(), token.clone(), std::sync::Arc::new(mcp_dispatch)) {
-        Ok(mut bound) => {
+    // A configured port is used as given. With none configured (`0`, the default) the port of the
+    // last run is tried first, so a client already pointed at `mcp-url.txt` survives a restart, and
+    // any free port is the last resort.
+    let remembered = std::fs::read_to_string(paths.mcp_port())
+        .ok()
+        .and_then(|text| text.trim().parse::<u16>().ok())
+        .filter(|p| *p != 0);
+    let candidates: Vec<u16> = if port != 0 {
+        vec![port]
+    } else {
+        remembered.into_iter().chain([0]).collect()
+    };
+    // The bridge keeps its own listener: an MCP endpoint that is turned off (or whose port is
+    // taken) must not take the extension's socket with it. The MCP listener below carries the same
+    // socket on its port as well, and the connect link names that one.
+    let on_upgrade: mcp::WsSink = std::sync::Arc::new(crate::vm_bridge::attach);
+    let dispatch = std::sync::Arc::new(mcp_dispatch);
+    let mut served = None;
+    for candidate in candidates {
+        match mcp::serve((host, candidate).into(), token.clone(), dispatch.clone(), Some(on_upgrade.clone())) {
+            Ok(bound) => {
+                served = Some(bound);
+                break;
+            }
+            Err(e) => debug!("MCP port {candidate} is unavailable: {e}"),
+        }
+    }
+    match served {
+        Some(mut bound) => {
             // 0.0.0.0 cannot be dialed; a client on this machine reaches it through loopback.
             if bound.ip().is_unspecified() {
                 bound.set_ip(match bound.ip() {
@@ -378,8 +401,11 @@ fn start_mcp_server() {
             }
             let url = format!("http://{bound}/mcp/{token}");
             log!("MCP endpoint listening on {url}");
-            // The URL is what a client config needs; the token in it stays the same across runs.
+            // The URL is what a client config needs; the token and the port stay the same across runs.
             let _ = crate::paths::write_atomic(&paths.mcp_url(), url.as_bytes());
+            let _ = crate::paths::write_atomic(&paths.mcp_port(), bound.port().to_string().as_bytes());
+            // This listener carries the extension's socket as well, so the pairing link names it.
+            crate::vm_bridge::set_mcp_port(bound.port());
             APP.with(|cell| {
                 if let Some(app) = cell.borrow_mut().as_mut() {
                     app.mcp_url = url.clone();
@@ -387,7 +413,18 @@ fn start_mcp_server() {
                 }
             });
         }
-        Err(e) => log!("MCP endpoint failed to start: {e}"),
+        None => log!("MCP endpoint failed to start: no free port"),
+    }
+    // One link for the user: it points at the MCP port when that listener is up, because it now
+    // carries the extension's socket too.
+    let connect = crate::vm_bridge::connect_url().unwrap_or_default();
+    if !connect.is_empty() {
+        log!("Violentmonkey pairing link: {connect}");
+        APP.with(|cell| {
+            if let Some(app) = cell.borrow().as_ref() {
+                app.ui.set_vm_connect_url(connect.into());
+            }
+        });
     }
 }
 

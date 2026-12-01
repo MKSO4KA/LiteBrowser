@@ -379,6 +379,64 @@ const PAGE_HELLO: &str = "hello";
 /// The name a document keeps in its own world for the host to read back.
 const PAGE_FRAME_ID: &str = "window.__lbFrameId";
 
+/// The isolated world a userscript can be compiled in: the file says why it has to exist.
+const USERSCRIPT_REALM: &str = include_str!("userscript_realm.js");
+
+/// The name that world keeps across documents; the extension finds it by the same name.
+const REALM_WORLD: &str = "lb-realm";
+
+/// Answers one CDP call: what came back goes to the log, because a silently ignored method is the
+/// difference between a realm and a fallback the extension cannot explain.
+#[windows::core::implement(ICoreWebView2CallDevToolsProtocolMethodCompletedHandler)]
+struct CdpHandler {
+    method: &'static str,
+}
+
+impl ICoreWebView2CallDevToolsProtocolMethodCompletedHandler_Impl for CdpHandler_Impl {
+    fn Invoke(
+        &self,
+        errorcode: windows::core::HRESULT,
+        result: &windows::core::PCWSTR,
+    ) -> windows::core::Result<()> {
+        let answer = unsafe { result.to_string() }.unwrap_or_default();
+        if errorcode.is_err() {
+            // The HRESULT alone is not enough: the body carries the protocol's own complaint.
+            log!("cdp {} failed (0x{:08X}): {}", self.method, errorcode.0 as u32, answer);
+        } else {
+            log!("cdp {} ok: {}", self.method, answer);
+        }
+        Ok(())
+    }
+}
+
+/// Runs one DevTools protocol method on this webview's top-level target, logging what it answered.
+fn cdp(core: &ICoreWebView2, method: &'static str, params: serde_json::Value) {
+    let handler: ICoreWebView2CallDevToolsProtocolMethodCompletedHandler = CdpHandler { method }.into();
+    let json = HSTRING::from(params.to_string());
+    let issued = unsafe { core.CallDevToolsProtocolMethod(&HSTRING::from(method), &json, &handler) };
+    if let Err(e) = issued {
+        log!("cdp {method} refused: {}", hresult_message(&e));
+    }
+}
+
+/// Installs the realm the extension compiles `@inject-into content` scripts in.
+///
+/// `Page.addScriptToEvaluateOnNewDocument` is the only way to have code in an isolated world before
+/// the page's own scripts: the page's CSP does not apply there and `eval` works, so a userscript
+/// text becomes a running script without `chrome.userScripts`. The world covers the top document
+/// only — a cross-origin iframe is a CDP target of its own — so inside frames such a script still
+/// runs the way it did before (see `plans/isolated-userscript-realm.plan.md`, stage 3).
+fn install_userscript_realm(core: &ICoreWebView2) {
+    // WebView2 runs its own agent for this target, and a domain it has not opened ignores commands
+    // without saying so; the page domain carries nothing but frame bookkeeping we do not subscribe
+    // to, so turning it on costs a few events per navigation.
+    cdp(core, "Page.enable", serde_json::json!({}));
+    cdp(core, "Page.addScriptToEvaluateOnNewDocument", serde_json::json!({
+        "source": USERSCRIPT_REALM,
+        "worldName": REALM_WORLD,
+    }));
+}
+
 /// Which document of the webview a message came from.
 #[derive(Clone)]
 enum PageSource {
@@ -685,6 +743,7 @@ impl WebView {
             }
 
             PageBridge::install(core)?;
+            install_userscript_realm(core);
 
             let mut token = 0i64;
 

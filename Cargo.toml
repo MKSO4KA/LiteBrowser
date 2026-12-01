@@ -20,6 +20,9 @@ getrandom = "0.2"
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # The Violentmonkey bridge: the extension connects to this over plain ws://127.0.0.1.
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+# The `Sec-WebSocket-Accept` the MCP listener computes when it carries the extension's socket, so
+# that both live on the one port a client is configured with.
+sha1 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 slint = { version = "1.18", default-features = false, features = [

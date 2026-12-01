@@ -21,11 +21,15 @@
    (`crx::options_page`). У Violentmonkey это `options/index.html#settings` — там дашборд
    со списком скриптов, редактором и включателями. Кнопка показывается только у расширений,
    у которых options-страница есть (`has_panel`).
-4. **Мост Violentmonkey ↔ MCP** (`src/vm_bridge.rs`, WebSocket-сервер на 127.0.0.1:29527+).
-   Violentmonkey 2.50 имеет встроенный агент-протокол: расширение подключается как
-   WS-клиент и обслуживает инструменты `scripts_list/get/write/set_enabled/delete`,
-   `tabs_list`, `tab_scripts`, `tab_reload`, `script_logs`, `scripts_test_match`.
-   Мост их проксирует. Пару раз проверить руками НЕ удалось (нет живого Windows-стенда).
+4. **Мост Violentmonkey ↔ MCP** (`src/vm_bridge.rs`). Violentmonkey 2.50 имеет встроенный
+   агент-протокол: расширение подключается как WS-клиент и обслуживает инструменты
+   `scripts_list/get/write/set_enabled/delete`, `tabs_list`, `tab_scripts`, `tab_reload`,
+   `script_logs`, `scripts_test_match`. Мост их проксирует.
+   **Порт общий с MCP:** WS-апгрейд принимает сам MCP-листенер (`mcp::serve` → `WsSink` →
+   `vm_bridge::attach`), поэтому ссылка спаривания — `mcp_connect?port=<порт MCP>&token=<vm-token>`,
+   один порт на клиента и на расширение. Свой листенер моста (29527, `vm-port.txt`) остаётся
+   страховкой на случай, если MCP выключен или его порт занят. Проверено: `ws://127.0.0.1:<порт MCP>/ws`
+   с `hello` отвечает `{"type":"ready"}`, а JSON-RPC `initialize` на том же порту работает.
 
 ## Почему форк Violentmonkey (важно)
 
@@ -107,7 +111,8 @@ remote это апстримный проект Violentmonkey, — поэтом�
   кнопка «Открыть подключение» в настройках LiteBrowser открывает
   `https://violentmonkey.github.io/mcp_connect?port=<порт>&token=<токен>` — расширение
   перехватывает этот URL и показывает окно подтверждения.
-- После подтверждения расширение подключается на `ws://127.0.0.1:<порт>/ws` и шлёт
+- После подтверждения расширение подключается на `ws://127.0.0.1:<порт>/ws` (это порт MCP, см.
+  выше; отдельный листенер моста на 29527 — только страховка) и шлёт
   `{"type":"hello","protocol":1,"token":"...","client":{"name":"Violentmonkey","version":"..."},"tools":[...]}`.
 - Мост отвечает `{"type":"ready"}`, после чего шлёт `{"type":"call","id":N,"tool":"...","params":{...}}`,
   расширение отвечает `{"type":"result","id":N,"ok":true,"data":...}` или
@@ -173,6 +178,23 @@ gh run download <run-id> --repo MKSO4KA/LiteBrowser -n LiteBrowser-windows-x64
 `%LOCALAPPDATA%\LiteBrowser\webview2\EBWebView\DevToolsActivePort`). Состояние `vm_*`
 проверяется в контексте service worker расширения: `node tools/cdp-wake.js`, затем
 `node tools/cdp-eval.js <id-расширения> <файл>` — id взять из `extensions.json`.
+
+### Локальная сборка на Windows (проверено 2026-12-01)
+
+На этой машине стоит GNU-тулчейн, и он требует двух вещей, которых нет из коробки:
+
+```powershell
+# dlltool из msys64, иначе windows-* крейты не соберутся («Invalid bfd target»)
+$env:PATH = "C:\msys64\mingw64\bin;C:\msys64\usr\bin;$env:USERPROFILE\.cargo\bin;$env:PATH"
+cargo build
+# GNU-сборка линкует WebView2Loader.dll динамически: без неё exe падает с
+# «WebView2Loader.dll was not found». Лежит в артефактах крейта, копируется рядом с exe:
+Copy-Item (Get-ChildItem target\debug\build\webview2-com-sys -Recurse -Filter WebView2Loader.dll |
+  Where-Object FullName -like '*x64*' | Select-Object -First 1).FullName target\debug\
+```
+
+CI собирает MSVC — там ничего этого не нужно. Перезапуск после сборки: старый процесс держит
+`target\debug\lite-browser.exe`, поэтому `Stop-Process lite-browser` до `cargo build`.
 
 Пуш в `main` не триггерит Actions сразу после форка — если запуски пропадают, дёргать
 `gh workflow run`. Actions в репозитории включены.
