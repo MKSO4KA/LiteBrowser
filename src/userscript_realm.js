@@ -37,7 +37,13 @@
 
   const reply = (token, error, value) => {
     const detail = { token, error: error || null };
-    if (value !== undefined) detail.value = value;
+    /* Only a primitive survives the trip into the extension's world inside one event: a code string
+     * evaluates to the function it assigned, and an object or a function in `detail` makes the whole
+     * answer unreadable there, which leaves the caller waiting for its timeout. */
+    const kind = typeof value;
+    if (value !== undefined && kind !== 'function' && (kind !== 'object' || value === null)) {
+      detail.value = value;
+    }
     window.dispatchEvent(new CustomEvent(RESPONSE, { detail }));
   };
 

@@ -62,9 +62,52 @@
 
 ## 0.2. Что осталось
 
-1. Форк Violentmonkey: этапы 0.1 выше (это и есть «этап 2» в списке этапов).
-2. Подфреймы — этап 3, отложен и требует решения (см. пометку «FUTURE / подумать»).
-3. Сейчас расширение про мир ещё не знает: поведение юзерскриптов не изменилось.
+1. Подфреймы — этап 3, отложен и требует решения (см. пометку «FUTURE / подумать»): до него во
+   фреймах остаётся нынешний путь через мир страницы.
+2. По вкусу дальше: этап 4 (убрать `page_bridge` совсем), `@unwrap` в мире уже идёт тем же
+   сеттером, что и обычные скрипты.
+
+## 0.3. Этап 2 сделан: `@inject-into content` исполняется в мире хоста (2026-12-01)
+
+Проверено на живом стенде (`github.com` — строгий CSP), критерий готовности из 0.1 выполнен
+целиком: скрипт с `@inject-into content` и `@run-at document-start` выполняется в `lb-realm`
+(`document.readyState === 'loading'`, `typeof window.__lbRealm === 'object'`, `chrome` там
+`undefined`), `GM_info`/`GM_setValue`/`GM_getValue` работают, переменные скрипта из мира страницы
+не видны, а DOM-метка видна — DOM общий, как и задумано.
+
+Что в форке (патч `patches/violentmonkey-host-eval.patch`, коммит форка `0fc6a5c`):
+
+- `src/injected/host-eval.js` — транспорт `lb-realm-*`: `realmInit()` (hello → токен, синхронно,
+  один раз на документ), `realmSupported()`, `realmEval(code)` (ответ приходит задачей позже;
+  отказ мира возвращается текстом ошибки, а не висит до таймаута).
+- `src/common/browser-scripts-api.js` — `canInjectContentRealm` + `setContentRealm`, отдельно от
+  `canInjectContentAPI`: у того ранний выход в `registerScriptData` обязателен.
+- `src/injected/web/index.js` — ветка мира: бандл, установленный в `lb-realm`, берёт
+  `bridge.setMode(CONTENT)` и канал `bindEvents`, как у мира страницы.
+- `src/injected/content/inject.js` — `injectRealmSandbox()` (установка бандла в мир по токену),
+  `realmAll`/`realmList`/`realmLater` (доставка кода, тайминги `document-end`/`idle`),
+  `inject(..., toRealm)`, маршрутизация `bridge.post(..., CONTENT)` в мир.
+- `src/injected/content/index.js` — `realmInit()` на модуле (раньше `GetInjected`), `realm` в запросе.
+- `src/background/utils/preinject-prepare.js` — `isContentRealm` учитывает мир; код едет в нагрузке
+  (`scr.code = scr[__CODE]`), когда исполнять его будет не фон.
+- `src/background/utils/preinject.js` — `GetInjected`/`InjectionFeedback` несут `realm`;
+  `GetWrappedCode` отдаёт обёрнутый код по id.
+- `src/background/utils/preinject-core.js` — `injectContentRealm` не компилирует код без
+  `chrome.userScripts`; `getWrappedCode` для фолбэка.
+
+Две ловушки, которые стоили времени:
+
+1. **Service worker переживает пересборку расширения.** Контент-скрипты подхватывают новый zip
+   сразу, а SW продолжает работать старым кодом: правки в фоне «не действуют», новые команды
+   отвечают `The message port closed before a response was received`. После каждой пересборки:
+   `node tools/cdp-eval.js sw.js <файл с 'chrome.runtime.reload()'>`.
+2. **Быстрые пути готовят данные до документа** (`prepareXhrBlob`), где про мир ещё нечего знать.
+   Поэтому `GetWrappedCode` — штатный фолбэк, а не отладочный костыль: если в нагрузке кода нет,
+   контент-скрипт спрашивает его у фона.
+
+Повторить проверку: `.tmp-probe/realm-probe.user.js` (ставится обычной установкой по URL),
+`node .tmp-probe/contexts.js github.com` (контексты мира и страницы),
+`node .tmp-probe/watch-console.js github.com` (консоль обоих миров).
 
 
 ## 1. Что предлагается

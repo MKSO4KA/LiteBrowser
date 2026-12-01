@@ -105,6 +105,16 @@ remote это апстримный проект Violentmonkey, — поэтом�
 правки не жили только на одной машине. Собранный zip (`assets/violentmonkey.zip`) тоже в репозитории,
 так что exe собирается без отдельного checkout форка.
 
+Заодно в этом патче — изолированный мир хоста для `@inject-into content` (см.
+`plans/isolated-userscript-realm.plan.md`): хост ставит в каждый документ мир `lb-realm`
+(`src/userscript_realm.js`), форк исполняет в нём контент-скрипты, отдаёт токен только контент-скрипту
+на `document_start` и берёт код из `GetWrappedCode`, если нагрузка его не несла.
+
+**После каждой пересборки расширения перезагружайте его service worker.** Контент-скрипты читаются
+с диска сразу, а SW продолжает работать старым кодом: правки в фоне «не действуют», а новые команды
+отвечают `The message port closed before a response was received`. Перезагрузка:
+`node tools/cdp-eval.js sw.js <файл с 'chrome.runtime.reload()'>`.
+
 ## Как работает мост (протокол, из исходников Violentmonkey 2.50)
 
 - Пользователь в настройках Violentmonkey (раздел MCP) вставляет адрес подключения —
