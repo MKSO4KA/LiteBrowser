@@ -410,6 +410,9 @@ pub struct SessionTab {
     pub title: String,
     #[serde(default)]
     pub pinned: bool,
+    /// The user asked to keep this tab running in the background.
+    #[serde(default)]
+    pub keep_alive: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -651,7 +654,10 @@ mod tests {
     fn session_roundtrip() {
         let dir = temp_dir("session");
         let s = Session {
-            tabs: vec![SessionTab { url: "https://a.com".into(), title: "A".into(), pinned: true }],
+            tabs: vec![
+                SessionTab { url: "https://a.com".into(), title: "A".into(), pinned: true, keep_alive: false },
+                SessionTab { url: "https://b.com".into(), title: "B".into(), pinned: false, keep_alive: true },
+            ],
             active: 0,
             window: Some(WindowState { width: 800.0, height: 600.0, maximized: true }),
         };

@@ -40,6 +40,9 @@ pub struct TabSnapshot {
     pub residency: Residency,
     pub active: bool,
     pub pinned: bool,
+    /// The user asked to keep this tab running in the background (music, a long upload, a chat
+    /// that has to stay connected): it is never frozen and never discarded.
+    pub keep_alive: bool,
     /// The page holds text the user typed and has not sent.
     pub unsaved: bool,
     /// Playing sound that is not muted. Not even frozen: freezing stops the sound.
@@ -54,7 +57,13 @@ impl TabSnapshot {
     /// Discarding would lose something the user can't get back by reloading — a half-written
     /// comment, the music — so, as in Chrome, these tabs are only ever frozen.
     fn keep_loaded(&self) -> bool {
-        self.pinned || self.unsaved || self.audible
+        self.pinned || self.unsaved || self.keep_running()
+    }
+
+    /// Freezing pauses the page's scripts and its sound, so a tab that has to keep working in the
+    /// background is left running: one the user asked for, and one that is playing sound.
+    fn keep_running(&self) -> bool {
+        self.keep_alive || self.audible
     }
 }
 
@@ -126,7 +135,7 @@ pub fn plan(tabs: &[TabSnapshot], now_ms: u64, memory: Option<MemoryState>, poli
     for t in &background {
         if !t.keep_loaded() && idle(t) >= policy.discard_after_ms {
             discard(t, &mut actions, &mut discarded);
-        } else if t.residency == Residency::Live && !t.audible && idle(t) >= policy.suspend_after_ms {
+        } else if t.residency == Residency::Live && !t.keep_running() && idle(t) >= policy.suspend_after_ms {
             actions.push(Action::Suspend(t.id));
         }
     }
@@ -196,7 +205,17 @@ mod tests {
     }
 
     fn tab(id: TabId, residency: Residency, active: bool, last_active_ms: u64) -> TabSnapshot {
-        TabSnapshot { id, residency, active, pinned: false, unsaved: false, audible: false, last_active_ms, bytes: 0 }
+        TabSnapshot {
+            id,
+            residency,
+            active,
+            pinned: false,
+            keep_alive: false,
+            unsaved: false,
+            audible: false,
+            last_active_ms,
+            bytes: 0,
+        }
     }
 
     fn browser(bytes: u64) -> Option<MemoryState> {
@@ -313,6 +332,22 @@ mod tests {
         pinned.pinned = true;
         let tabs = [tab(1, Live, true, now), pinned, tab(3, Live, false, now - 10 * MIN)];
         assert_eq!(plan(&tabs, now, system_free(MB), &policy()), vec![Action::Suspend(2), Action::Discard(3)]);
+    }
+
+    #[test]
+    fn a_tab_kept_alive_in_the_background_is_never_frozen_or_discarded() {
+        // The user asked to keep it running: music keeps playing and a long upload keeps going,
+        // so neither the timers, nor the live cap, nor memory pressure may touch it. The ordinary
+        // background tab next to it is still discarded, as it would be on its own.
+        let now = 100 * MIN;
+        let kept = |id, idle| TabSnapshot { keep_alive: true, bytes: 900 * MB, ..tab(id, Live, false, now - idle) };
+        let tabs = [tab(1, Live, true, now), kept(2, 60 * MIN), tab(3, Live, false, now - 10 * MIN)];
+        assert_eq!(plan(&tabs, now, None, &policy()), vec![Action::Discard(3)]);
+        assert_eq!(plan(&tabs, now, system_free(MB), &policy()), vec![Action::Discard(3)]);
+        assert_eq!(
+            plan(&tabs, now, browser(u64::MAX), &Policy { max_live: 1, ..policy() }),
+            vec![Action::Discard(3)]
+        );
     }
 
     #[test]

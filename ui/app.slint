@@ -21,6 +21,8 @@ export struct TabData {
     discarded: bool,
     suspended: bool,
     pinned: bool,
+    // The user keeps this tab running in the background: it is never frozen or discarded.
+    keep_alive: bool,
     favicon: image,
     private: bool,
     // Playing sound (also while muted), and muted by the user.
@@ -450,6 +452,16 @@ component TabItem inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: 16px;
                 background: root.fill.with-alpha(0.55);
+            }
+            // A tab the user keeps in the background wears a dot on its icon: unlike a pinned tab
+            // it is never frozen, so it goes on playing and keeps its connections open.
+            if root.tab.keep_alive: Rectangle {
+                x: parent.width - 5px;
+                y: parent.height / 2 + 3px;
+                width: 5px;
+                height: 5px;
+                border-radius: 2.5px;
+                background: root.dark ? #d8d8e4 : Theme.accent;
             }
         }
 

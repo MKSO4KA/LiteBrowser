@@ -619,6 +619,9 @@ struct Tab {
     url: String,
     title: String,
     pinned: bool,
+    /// The user asked to keep this tab running in the background: the memory policy neither
+    /// freezes nor discards it, so music keeps playing and background work continues.
+    keep_alive: bool,
     last_active_ms: u64,
     loading: bool,
     can_back: bool,
@@ -654,6 +657,7 @@ impl Tab {
             url,
             title,
             pinned: false,
+            keep_alive: false,
             last_active_ms: 0,
             loading: false,
             can_back: false,
@@ -912,6 +916,7 @@ impl App {
         for t in &session.tabs {
             let idx = app.push_tab(t.url.clone(), t.title.clone());
             app.tabs[idx].pinned = t.pinned;
+            app.tabs[idx].keep_alive = t.keep_alive;
         }
         // A URL from the command line opens in a fresh foreground tab.
         if let Some(url) = app.launch_url.take().and_then(|u| url_input::to_url(&u, &app.cfg.search_url)) {
@@ -1073,7 +1078,7 @@ impl App {
             .tabs
             .iter()
             .filter(|t| !t.private)
-            .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned })
+            .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned, keep_alive: t.keep_alive })
             .collect();
         let active = self.tabs.iter().take(self.active).filter(|t| !t.private).count();
         let (tabs, active) = if self.forget_session { (Vec::new(), 0) } else { (tabs, active) };
@@ -1298,6 +1303,7 @@ impl App {
                 if let Some(t) = self.closed.pop() {
                     let idx = self.insert_tab(self.active + 1, t.url, t.title, None);
                     self.tabs[idx].pinned = t.pinned;
+                    self.tabs[idx].keep_alive = t.keep_alive;
                     self.activate(idx);
                 }
             }
@@ -1534,7 +1540,12 @@ impl App {
         let tab = self.tabs.remove(idx);
         log!("tab {}: closed ({})", tab.id, tab.site());
         if !tab.url.is_empty() && !tab.private {
-            self.closed.push(SessionTab { url: tab.url.clone(), title: tab.title.clone(), pinned: tab.pinned });
+            self.closed.push(SessionTab {
+                url: tab.url.clone(),
+                title: tab.title.clone(),
+                pinned: tab.pinned,
+                keep_alive: tab.keep_alive,
+            });
             if self.closed.len() > 25 {
                 self.closed.remove(0);
             }
@@ -1907,6 +1918,7 @@ impl App {
                 residency: t.residency(),
                 active: i == self.active,
                 pinned: t.pinned,
+                keep_alive: t.keep_alive,
                 unsaved: t.unsaved,
                 // Muting is how the user says the sound may go.
                 audible: t.audible && !t.muted,
@@ -2770,6 +2782,7 @@ impl App {
                 discarded: t.residency() == Residency::Discarded && page_of(&t.url) == Page::Web,
                 suspended: t.suspended,
                 pinned: t.pinned,
+                keep_alive: t.keep_alive,
                 favicon: t.favicon.clone(),
                 private: t.private,
                 audible: t.audible,
@@ -2937,7 +2950,7 @@ impl App {
 
     fn tab_context_menu(&mut self, idx: usize) {
         let Some(tab) = self.tabs.get(idx) else { return };
-        let pinned = tab.pinned;
+        let (pinned, keep_alive) = (tab.pinned, tab.keep_alive);
         let (id, releasable) = (tab.id, idx != self.active && tab.view.is_some() && !tab.creating);
         // The size the measurement put on this tab, so the user can see what releasing it buys.
         let release = match (tab.bytes >> 20, tab.unsaved) {
@@ -2948,6 +2961,13 @@ impl App {
         };
         let menu = vec![
             MenuItem::entry(1, if pinned { "Открепить вкладку" } else { "Закрепить вкладку" }),
+            MenuItem::Entry {
+                id: 13,
+                label: "Держать вкладку в фоне".into(),
+                checked: keep_alive,
+                enabled: true,
+                icon: None,
+            },
             MenuItem::entry(2, "Дублировать вкладку"),
             MenuItem::entry(10, "Новая приватная вкладка"),
             MenuItem::entry(3, "Перезагрузить"),
@@ -2964,6 +2984,7 @@ impl App {
         ];
         match platform::popup_menu(&menu) {
             1 => self.toggle_pin(idx),
+            13 => self.toggle_keep_alive(idx),
             2 => self.duplicate_tab(idx),
             3 => {
                 if let Some(view) = self.tabs.get(idx).and_then(|t| t.view.as_ref()) {
@@ -3174,6 +3195,26 @@ impl App {
         self.session_dirty = true;
         let active = self.active;
         self.activate(active);
+    }
+
+    /// Turns the background keep-alive on or off. Turning it on unfreezes the tab at once, so
+    /// what it was kept for (music, a long upload) starts now instead of on the next visit.
+    fn toggle_keep_alive(&mut self, idx: usize) {
+        let Some(tab) = self.tabs.get_mut(idx) else { return };
+        tab.keep_alive = !tab.keep_alive;
+        let keep_alive = tab.keep_alive;
+        if keep_alive && tab.suspended {
+            if let Some(view) = &tab.view {
+                view.resume();
+            }
+            tab.suspended = false;
+        }
+        let id = tab.id;
+        log!("tab {id}: background keep-alive {}", if keep_alive { "on" } else { "off" });
+        self.session_dirty = true;
+        self.refresh_tabs();
+        self.refresh_status();
+        self.apply_policy(None);
     }
 
     fn duplicate_tab(&mut self, idx: usize) {
@@ -3468,6 +3509,7 @@ impl App {
                             "url": t.url,
                             "active": i == self.active,
                             "pinned": t.pinned,
+                            "keep_alive": t.keep_alive,
                             "loaded": t.view.is_some(),
                         })
                     })
