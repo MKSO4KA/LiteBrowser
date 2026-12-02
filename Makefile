@@ -25,6 +25,18 @@ build:
 vm:
 	powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-violentmonkey.ps1
 
+# The same rebuild from a POSIX shell (Linux, macOS, git-bash), for a CI or a machine without
+# PowerShell. Pass a fork checkout as an argument when it is not next to this one.
+.PHONY: vm-sh
+vm-sh:
+	sh tools/build-violentmonkey.sh $(FORK)
+
+# Check that assets/violentmonkey.zip is a build of this repository's fork: the build mark matches
+# the files it carries and the fork's markers are in it. Run it after touching the patch.
+.PHONY: vm-check
+vm-check:
+	node tools/check-violentmonkey-zip.mjs assets/violentmonkey.zip
+
 # Run the built executable
 .PHONY: run
 run: build
@@ -106,6 +118,8 @@ help:
 	@echo   all        - Build release (default)
 	@echo   build      - Build release executable
 	@echo   vm         - Rebuild the bundled Violentmonkey fork (assets/violentmonkey.zip)
+	@echo   vm-sh      - Same rebuild from a POSIX shell (FORK=<dir> for another checkout)
+	@echo   vm-check   - Check the bundled Violentmonkey zip (build mark + fork markers)
 	@echo   run        - Build and run
 	@echo   test       - Run unit tests
 	@echo   clippy     - Run clippy lints

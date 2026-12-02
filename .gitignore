@@ -1,6 +1,8 @@
 /target
 /docs
 
-.tmp-probe/
+# Scratch of a probe run: logs, throwaway CDP expressions, one-off scripts. The probes themselves
+# live in tools/probes and are tracked — only what a single run produced stays out of git.
+tools/probes/_scratch/
 .tmp-chromium/
 autoai_extensions.config

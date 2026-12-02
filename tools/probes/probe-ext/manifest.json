@@ -1,0 +1,9 @@
+{
+  "name": "LiteBrowser API probe",
+  "version": "1.0",
+  "manifest_version": 3,
+  "background": { "service_worker": "sw.js" },
+  "permissions": ["scripting", "userScripts", "tabs", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [{ "resources": ["probe-content.js"], "matches": ["<all_urls>"] }]
+}

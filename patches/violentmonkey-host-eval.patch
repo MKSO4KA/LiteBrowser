@@ -1,29 +1,29 @@
-diff --git a/.eslintrc.js b/.eslintrc.js
-index 91aefa4..985f4a5 100644
---- a/.eslintrc.js
-+++ b/.eslintrc.js
-@@ -49,6 +49,7 @@ module.exports = {
-     files: ['*'],
-     excludedFiles: [...ovr.FILES_INJECTED, ...ovr.FILES_SHARED],
-     globals: {
-+      browser: false,
-       ...ovr.GLOBALS_COMMON,
-     },
-   }, {
-diff --git a/_locales/en/messages.yml b/_locales/en/messages.yml
-index f8e078a..18c14ef 100644
---- a/_locales/en/messages.yml
-+++ b/_locales/en/messages.yml
-@@ -1350,7 +1350,3 @@ visitWebsite:
-   description: Label for link to open Violentmonkey website.
-   message: Visit Website
-   touched: false
--vivaldiRuntimeBug:
--  message: >-
--    Please discard the tab manually or click "Reload tab" below because the tab
--    wasn't injected due to a browser bug.
+From e6cb0479ed118477cff5bcce93a08747de53a8e1 Mon Sep 17 00:00:00 2001
+From: Coddy <coddy@local>
+Date: Mon, 30 Nov 2026 19:03:52 +0300
+Subject: [PATCH] Run userscripts through the browser host when
+ chrome.userScripts is missing
+
+WebView2 has no switch for the per-extension 'Allow User Scripts' toggle, so an MV3 build cannot
+use chrome.userScripts at all. The injector is registered through chrome.scripting instead (file
+paths, not {file} objects), and page-realm code goes to a small bridge the host installs into the
+page: Chrome 128+ keeps content scripts in a world whose own CSP forbids both eval and inline
+<script>, while the host's evaluation is not subject to it. The page half no longer drops the
+'Plant' setter immediately, because that code now arrives a task later.
+---
+ scripts/manifest-helper.js             |   3 +
+ src/background/sw.js                   |   4 +
+ src/background/utils/preinject-core.js |  34 ++++++--
+ src/common/browser-scripts-api.js      | 116 ++++++++++++++++++-------
+ src/injected/content/index.js          |   7 +-
+ src/injected/content/inject.js         |  38 +++++++-
+ src/injected/host-eval.js              |  61 +++++++++++++
+ src/injected/web/index.js              |   6 +-
+ 8 files changed, 227 insertions(+), 42 deletions(-)
+ create mode 100644 src/injected/host-eval.js
+
 diff --git a/scripts/manifest-helper.js b/scripts/manifest-helper.js
-index dbcd263..2ab44fc 100644
+index 3af2562c..2ab44fc0 100644
 --- a/scripts/manifest-helper.js
 +++ b/scripts/manifest-helper.js
 @@ -32,6 +32,9 @@ function readManifest() {
@@ -36,17 +36,8 @@ index dbcd263..2ab44fc 100644
        'userScripts',
        'webNavigation',
      ].filter(Boolean)),
-@@ -86,7 +89,7 @@ class ListBackgroundScriptsPlugin {
-       const manifest = buildManifest();
-       const bgId = 'background/index';
-       const bgEntry = compilation.entrypoints.get(bgId);
--      const scripts = bgEntry.chunks.flatMap(c => [...c.files]).filter(f => f.endsWith('.js'));
-+      const scripts = bgEntry.chunks.flatMap(c => [...c.files]);
-       if (`${manifest.background.scripts}` !== `${scripts}`) {
-         manifest.background.scripts = scripts;
-         fs.writeFileSync(path,
 diff --git a/src/background/sw.js b/src/background/sw.js
-index 6d02d22..8fb3e26 100644
+index 6d02d22e..8fb3e269 100644
 --- a/src/background/sw.js
 +++ b/src/background/sw.js
 @@ -72,3 +72,7 @@ chrome.alarms.onAlarm.addListener(async ({ name }) => {
@@ -57,182 +48,12 @@ index 6d02d22..8fb3e26 100644
 +// Nothing else registers the injector on a plain start-up: it normally happens on install, and
 +// without it no page gets a content script at all. The call is a cheap check when it is there.
 +if (__.MV3) registerInjector();
-diff --git a/src/background/sync/sync-engine.js b/src/background/sync/sync-engine.js
-index 403c7ce..07d4848 100644
---- a/src/background/sync/sync-engine.js
-+++ b/src/background/sync/sync-engine.js
-@@ -1,5 +1,4 @@
- import { debounce, keepAlive, noop, normalizeKeys } from '@/common';
--import browser from '@/common/browser';
- import { kMainFrame, TIMEOUT_HOUR } from '@/common/consts';
- import {
-   SYNC_MERGE,
-diff --git a/src/background/utils/cookies.js b/src/background/utils/cookies.js
-index ce96d6f..35ab213 100644
---- a/src/background/utils/cookies.js
-+++ b/src/background/utils/cookies.js
-@@ -1,4 +1,3 @@
--import browser from '@/common/browser';
- import { kGmCookieHttpOnly } from '@/common/options-defaults';
- import { addPublicCommands } from './init';
- import { getOption } from './options';
-diff --git a/src/background/utils/download-via-api.js b/src/background/utils/download-via-api.js
-index 327267b..5dde0d5 100644
---- a/src/background/utils/download-via-api.js
-+++ b/src/background/utils/download-via-api.js
-@@ -1,5 +1,4 @@
- import { isEmpty } from '@/common';
--import browser from '@/common/browser';
- import { kDownloads } from '@/common/consts';
- import { FORBIDDEN_HEADER_RE, requests } from './requests-core';
- import { downloads, flushSession } from './session-data';
-diff --git a/src/background/utils/icon.js b/src/background/utils/icon.js
-index 20b89e6..0298f8f 100644
---- a/src/background/utils/icon.js
-+++ b/src/background/utils/icon.js
-@@ -1,5 +1,4 @@
- import { i18n, ignoreChromeErrors, makeDataUri, noop } from '@/common';
--import browser from '@/common/browser';
- import { registerInjector } from '@/common/browser-scripts-api';
- import { BLACKLIST } from '@/common/consts';
- import loadIconData from '@/common/load-icon-data';
-diff --git a/src/background/utils/mcp.js b/src/background/utils/mcp.js
-index 264040d..c9afa62 100644
---- a/src/background/utils/mcp.js
-+++ b/src/background/utils/mcp.js
-@@ -32,6 +32,22 @@ let client = null;
- let status = 'idle';
- let current = null;
- 
-+/** Where an approved connection is remembered, so a browser restart does not ask again. */
-+const S_MCP = 'mcp';
-+
-+/** Whether this worker already looked for a remembered connection. */
-+let restoreTried = false;
-+
-+async function rememberConnection(record) {
-+  try {
-+    await chrome.storage.local.set({ [S_MCP]: record });
-+  } catch { /* a lost pairing is not worth breaking the connection over */ }
-+}
-+
-+function forgetConnection() {
-+  chrome.storage.local.remove(S_MCP).catch(() => {});
-+}
-+
- /** Whether an agent may read this tab: the server is up and the user granted the tab */
- const isObserving = tabId => status === 'open' && hasGrant(tabId);
- const getObservedTab = src => {
-@@ -62,6 +78,7 @@ addOwnCommands({
-     client?.close();
-     client = current = null;
-     status = 'idle';
-+    forgetConnection();
-     dropGrants();
-     clearObserved();
-     clearExecution();
-@@ -166,6 +183,8 @@ export function openMcpAuthorization(tabId) {
- function connect({ port, token }) {
-   client?.close();
-   current = { port };
-+  // Remembered before the attempt: a bridge that is briefly down should still be retried later.
-+  storage.base.setOne(S_MCP, { port, token });
-   client = createClient({
-     host: HOST,
-     port,
-@@ -187,6 +206,30 @@ function connect({ port, token }) {
-   client.connect();
- }
- 
-+/**
-+ * Connects to the bridge an earlier session approved. The token is remembered on the extension's
-+ * own disk, so the browser restarting does not turn into another confirmation prompt.
-+ */
-+async function restoreSavedConnection() {
-+  if (restoreTried) return;
-+  restoreTried = true;
-+  let saved;
-+  try {
-+    ({ [S_MCP]: saved } = await chrome.storage.local.get(S_MCP));
-+  } catch {
-+    return; /* an unreadable record simply means there is nothing to restore */
-+  }
-+  if (!(saved?.port > 0 && saved.token) || status !== 'idle') return;
-+  /* The bridge this browser runs may start after this worker wakes, so a first attempt can fail
-+   * for no reason at all: keep trying for a moment before giving up on the remembered pairing. */
-+  for (let attempt = 0; attempt < 10 && status !== 'open'; attempt++) {
-+    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000));
-+    if (status === 'idle' || status === 'closed') connect(saved);
-+  }
-+}
-+
-+restoreSavedConnection();
-+
- function getAliveScript(id) {
-   const script = getScriptById(id);
-   if (!script || script.config.removed) {
-diff --git a/src/background/utils/notifications.js b/src/background/utils/notifications.js
-index 5e683f2..61d643f 100644
---- a/src/background/utils/notifications.js
-+++ b/src/background/utils/notifications.js
-@@ -1,5 +1,4 @@
- import { i18n, defaultImage, sendTabCmd, trueJoin } from '@/common';
--import browser from '@/common/browser';
- import { addPublicCommands, commands, init } from './init';
- import sessionData, { flushSession, kNotifications, notifications } from './session-data';
- import { tabOpen } from './tabs';
-diff --git a/src/background/utils/popup-tracker.js b/src/background/utils/popup-tracker.js
-index eb59453..842cbdf 100644
---- a/src/background/utils/popup-tracker.js
-+++ b/src/background/utils/popup-tracker.js
-@@ -1,7 +1,6 @@
- import { executeScript, extensionDetailsUrl, registerInjector } from '@/common/browser-scripts-api';
- import { getActiveTab, i18n, noop, sendTabCmd } from '@/common';
--import browser from '@/common/browser';
--import { kMainFrame, kDiscard } from '@/common/consts';
-+import { kMainFrame } from '@/common/consts';
- import cache from './cache';
- import { getData, getScriptsByURL } from './db';
- import { getFailureReason } from './icon';
-@@ -29,15 +28,8 @@ export async function initPopup() {
-     );
-   }
-   if (!failure[0] && badgeData[INJECT] == null) {
--    let state = badgeData[INJECT]
--      && await sendTabCmd(tabId, VIOLENTMONKEY, null, { [kFrameId]: 0 }).catch(noop);
--    if (__.MV3 && !(
--      state ||= await registerInjector()
--    ) && !(
--      state = await executeScript(tabId, '!!chrome.runtime.onMessage', 'document_start').catch(noop)
--    )) {
--      failure = [i18n('vivaldiRuntimeBug'), kDiscard, true];
--    } else if (state !== true) {
-+    const state = await isInjectable(tabId, badgeData).catch(err => err);
-+    if (state !== true) {
-       failure = __.MV3 && state
-         ? [state.stack || state, 'infoUrl', extensionDetailsUrl]
-         : getFailureReason('');
-@@ -86,6 +78,13 @@ async function augmentSetPopup(data, src, key) {
-   (cache.get(key) || cache.put(key, {}))[src[kFrameId]] = data;
- }
- 
-+/** @return {Promise<void|true|Error|string>} */
-+async function isInjectable(tabId, badgeData) {
-+  return badgeData[INJECT] && await sendTabCmd(tabId, VIOLENTMONKEY, null, { [kFrameId]: 0 })
-+    || __.MV3 && await registerInjector()
-+    || executeScript(tabId, 'true', 'document_start').catch(noop);
-+}
-+
- function onPopupOpened(port) {
-   const [cmd, cached, tabId] = port.name.split(':');
-   if (cmd !== 'Popup') return;
 diff --git a/src/background/utils/preinject-core.js b/src/background/utils/preinject-core.js
-index 757c79b..5957cb5 100644
+index f4b4ba40..759be375 100644
 --- a/src/background/utils/preinject-core.js
 +++ b/src/background/utils/preinject-core.js
-@@ -1,6 +1,7 @@
+@@ -1,5 +1,7 @@
  import { noop, sendTabCmd } from '@/common';
--import browser from '@/common/browser';
 -import { executeScript, INJECTED_API_ID, INJECTED_DATA_ID } from '@/common/browser-scripts-api';
 +import {
 +  canInjectContentAPI, executeScript, INJECTED_API_ID, INJECTED_DATA_ID, userScriptsAPI,
@@ -240,38 +61,28 @@ index 757c79b..5957cb5 100644
  import initCache from '@/common/cache';
  import {
    __CODE, BLACKLIST, CACHE_KEYS, GLOB_ALL, kDownloadMode, kMainFrame, kSubFrame, REQ_KEYS, UNWRAP,
-@@ -154,17 +155,19 @@ function toggleXhrInject(enable) {
-   }
- }
- 
--function togglePreinject(enable) {
--  isApplied = enable;
--  // Using onSendHeaders because onHeadersReceived in Firefox fires *after* content scripts.
--  // And even in Chrome a site may be so fast that preinject on onHeadersReceived won't be useful.
--  const onOff = `${enable ? 'add' : 'remove'}Listener`;
--  const config = enable ? API_CONFIG : undefined;
--  browser.webRequest.onSendHeaders[onOff](onSendHeaders, config);
--  if (!isApplied /* remove the listener */
+@@ -161,7 +163,10 @@ function togglePreinject(enable) {
+   const config = enable ? API_CONFIG : undefined;
+   browser.webRequest.onSendHeaders[onOff](onSendHeaders, config);
+   if (!isApplied /* remove the listener */
 -  || IS_FIREFOX && !xhrInject && injectInto !== CONTENT /* add 'nonce' detector */) {
--    API_HEADERS_RECEIVED[onOff](onHeadersReceived, config, config && API_EXTRA);
--  }
-+  function togglePreinject(enable) {
-+    isApplied = enable;
-+    // Using onSendHeaders because onHeadersReceived in Firefox fires *after* content scripts.
-+    // And even in Chrome a site may be so fast that preinject on onHeadersReceived won't be useful.
-+    const onOff = `${enable ? 'add' : 'remove'}Listener`;
-+    const config = enable ? API_CONFIG : undefined;
-+    browser.webRequest.onSendHeaders[onOff](onSendHeaders, config);
-+    // Only Firefox needs the header listener: its strict-CSP handling answers with a modified
-+    // policy. A Chromium build runs page code through the host bridge instead, which no policy
-+    // applies to, so there is nothing to read the headers for.
-+    if (!isApplied || IS_FIREFOX && !xhrInject && injectInto !== CONTENT) {
-+      API_HEADERS_RECEIVED[onOff](onHeadersReceived, config, config && API_EXTRA);
-+    }
++  // Firefox needs the 'nonce' detector for its strict-CSP handling. Chromium needs it too now that
++  // the page realm is the only realm this build can inject into: a script element runs on a strict
++  // CSP page only with the page's own nonce.
++  || (__.MV3 || IS_FIREFOX) && !xhrInject && injectInto !== CONTENT) {
+     API_HEADERS_RECEIVED[onOff](onHeadersReceived, config, config && API_EXTRA);
+   }
    tabsOnRemoved[onOff](onTabRemoved);
-   browser.tabs.onReplaced[onOff](onTabReplaced);
-   if (!enable) {
-@@ -200,12 +203,17 @@ function onHeadersReceived(info) {
+@@ -196,14 +201,27 @@ function onSendHeaders(info) {
+ function onHeadersReceived(info) {
+   const key = getKey(info.url, isTopFrame(info));
+   const bag = cache.get(key);
++  // Chromium: the page realm is the only realm available in this build, and a strict CSP lets our
++  // script element run only with the page's own nonce, so it is taken from the headers here.
++  if (__.MV3 && bag?.[INJECT]?.[SCRIPTS] && !bag[FORCE_CONTENT]) {
++    const nonce = findCspNonce(info[kResponseHeaders]);
++    if (nonce) bag[INJECT].nonce = nonce;
++  }
    // The INJECT data is normally already in cache if code and values aren't huge
    if (bag && !bag[FORCE_CONTENT] && bag[INJECT]?.[SCRIPTS] && !skippedTabs[info.tabId]) {
      const res = xhrInject && prepareXhrBlob(info, bag);
@@ -281,31 +92,16 @@ index 757c79b..5957cb5 100644
    }
  }
  
- export function injectContentRealm(toContent, tabId, frameId) {
-+  // Without `chrome.userScripts` nothing can be compiled in the extension's world, and
-+  // `executeScript` would fall back to the page realm: a host that gave the document a realm of its
-+  // own is fed by the content script instead, so this path has nothing to do for it.
-+  if (!canInjectContentAPI) return;
-   for (const [id, dataKey] of toContent) {
-     const scr = cache.get(S_SCRIPT_PRE + id); // TODO: recreate if expired?
-     if (!scr || scr.key.data !== dataKey) continue;
-@@ -218,9 +226,25 @@ export function injectContentRealm(toContent, tabId, frameId) {
-   }
- }
- 
-+/**
-+ * The wrapped code of a prepared script: what a browser would compile in the extension's world, and
-+ * what the host's isolated world evaluates instead when `chrome.userScripts` is missing.
-+ *
-+ * The injection usually carries it, but a fast path prepared before the document (the header blob)
-+ * cannot know that the host has such a world, so the content script asks for it here.
-+ * @param {number} id
-+ * @return {string[] | void}
-+ */
-+export function getWrappedCode(id) {
-+  return cache.get(S_SCRIPT_PRE + id)?.[__CODE];
++/** The nonce a page allows in its `Content-Security-Policy` scripts, if it has one. */
++function findCspNonce(headers) {
++  const h = headers?.find(findCspHeader);
++  return h?.value.match(NONCE_RE)?.[1];
 +}
 +
+ export function injectContentRealm(toContent, tabId, frameId) {
+   for (const [id, dataKey] of toContent) {
+     const scr = cache.get(S_SCRIPT_PRE + id); // TODO: recreate if expired?
+@@ -220,6 +238,9 @@ export function injectContentRealm(toContent, tabId, frameId) {
  // TODO: rework the whole thing to register scripts individually with real `matches`
  // (this will also allow proper handling of @noframes)
  export function registerScriptData(inject, url) {
@@ -315,7 +111,7 @@ index 757c79b..5957cb5 100644
    const t = performance.now();
    addMenuConfig(inject);
    (/**@type{VMInjection}*/inject).info.gmi[kDownloadMode] = downloadMode;
-@@ -244,12 +268,13 @@ export function registerScriptData(inject, url) {
+@@ -243,12 +264,13 @@ export function registerScriptData(inject, url) {
  }
  
  async function registerScriptDataMV3(inject, url) {
@@ -332,7 +128,7 @@ index 757c79b..5957cb5 100644
    return res;
  }
  
-@@ -259,7 +284,7 @@ export function unregisterScript(bag) {
+@@ -258,7 +280,7 @@ export function unregisterScript(bag) {
    if (reg) {
      delete bag[CSAPI_REG];
      return reg.then(r => __.MV3
@@ -341,204 +137,14 @@ index 757c79b..5957cb5 100644
        : r.unregister(),
      );
    }
-diff --git a/src/background/utils/preinject-prepare.js b/src/background/utils/preinject-prepare.js
-index 2560cc1..2223af5 100644
---- a/src/background/utils/preinject-prepare.js
-+++ b/src/background/utils/preinject-prepare.js
-@@ -1,4 +1,5 @@
- import { getScriptName, getScriptPrettyUrl, getUniqId, leaseBlobUrl } from '@/common';
-+import { canInjectContentAPI, canInjectContentRealm, setContentRealm } from '@/common/browser-scripts-api';
- import {
-   __CODE, CACHE_KEYS, HOMEPAGE_URL, kDownloadMode, KNOWN_INJECT_INTO, kOrigTag, kTag, META_STR,
-   METABLOCK_RE, NEWLINE_END_RE, PROMISE, TL_AWAIT, UNWRAP,
-@@ -48,8 +49,15 @@ export const normalizeRealm = val => (
- export const normalizeScriptRealm = (custom, meta) => (
-   normalizeRealm(custom[INJECT_INTO] || meta[INJECT_INTO])
- );
-+/**
-+ * A content realm needs somewhere that can compile a code string: `chrome.userScripts`, or the
-+ * isolated world the host installed (`lb-realm`), where the content script evaluates the code
-+ * itself. Without either, a script that asked for one runs in the page realm instead: it loses the
-+ * isolation, but running beats not running, and the rest of the injection stays the same. A forced
-+ * content realm (an XML document) keeps its own path, where the safety of the document decides.
-+ */
- const isContentRealm = (val, force) => (
--  val === CONTENT || val === AUTO && force
-+  force ? val !== PAGE : val === CONTENT && (canInjectContentAPI || canInjectContentRealm)
- );
- 
- /**
-@@ -57,6 +65,9 @@ const isContentRealm = (val, force) => (
-  * @param {VMInjection.Bag} bag
-  */
- export function prepareXhrBlob({ [kResponseHeaders]: responseHeaders, frameId, tabId, url }, bag) {
-+  // The blob is built before the document exists, so no content script has reported a host realm:
-+  // this triage is the pessimistic one, and a `@inject-into content` script falls back to the page.
-+  setContentRealm(false);
-   triageRealms(bag[INJECT][SCRIPTS], bag[FORCE_CONTENT], tabId, frameId, bag);
-   const blob = new Blob([JSON.stringify(bag[INJECT])]);
-   if (__.MV3) {
-@@ -284,9 +295,15 @@ export function triageRealms(scripts, forceContent, tabId, frameId, bag) {
-         const [, i, from, to] = metaStr;
-         metaStr[0] = scr[__CODE][i].slice(from, to);
-       }
--      code = '';
--      toContent.push([scr.id, scr.key.data]);
-+      /* The host's isolated world is fed by the content script, so its code travels with the
-+       * injection. `chrome.userScripts` hands the code over on its own instead — but only when it
-+       * is the one running the script, which a host with a realm of its own does not need. */
-+      const bgRunsCode = canInjectContentAPI && !canInjectContentRealm;
-+      code = bgRunsCode ? '' : scr[__CODE];
-+      if (bgRunsCode) toContent.push([scr.id, scr.key.data]);
-     } else {
-+      // Asked for the content realm, which this build cannot compile: the page realm runs it.
-+      if (scr[INJECT_INTO] === CONTENT) scr[INJECT_INTO] = PAGE;
-       metaStr[0] = '';
-       code = forceContent ? ID_BAD_REALM : scr[__CODE];
-       if (!forceContent) wantsPage = true;
-diff --git a/src/background/utils/preinject.js b/src/background/utils/preinject.js
-index 726824e..ccbacfc 100644
---- a/src/background/utils/preinject.js
-+++ b/src/background/utils/preinject.js
-@@ -1,5 +1,4 @@
- import { getActiveTab, sendTabCmd } from '@/common';
--import browser from '@/common/browser';
- import { CACHE_KEYS, kDownloadMode, PROMISE } from '@/common/consts';
- import { deepCopy } from '@/common/object';
- import { getScriptsByURL } from './db';
-@@ -9,10 +8,13 @@ import { clearNotifications } from './notifications';
- import { addMenuConfig, setMenus } from './page-menu-commands';
- import { popupTabs } from './popup-tracker';
- import {
--  cache, clearFrameData, contentScriptsAPI, CSAPI_REG, downloadMode, getKey, injectContentRealm,
--  isApplied, propsToClear, unregisterScript,
-+  cache, clearFrameData, contentScriptsAPI, CSAPI_REG, downloadMode, getKey, getWrappedCode,
-+  injectContentRealm, isApplied, propsToClear, unregisterScript,
- } from './preinject-core';
- import { prepare, prepareScripts, triageRealms } from './preinject-prepare';
-+import {
-+  canInjectContentAPI, setContentRealm,
-+} from '@/common/browser-scripts-api';
- import { reifyRequests } from './requests';
- import { updateVisitedTime } from './script';
- import { flushSession, skippedTabs } from './session-data';
-@@ -30,8 +32,16 @@ addOwnCommands({
- });
- 
- addPublicCommands({
-+  /**
-+   * The wrapped code of a script for a host that evaluates it in a world of its own (`lb-realm`).
-+   * The injection normally carries it; a fast path prepared before the document does not.
-+   * @return {string[] | void}
-+   */
-+  GetWrappedCode({ id }) {
-+    return getWrappedCode(id);
-+  },
-   /** @return {Promise<VMInjection>} */
--  async GetInjected({ url, [FORCE_CONTENT]: forceContent, done }, src) {
-+  async GetInjected({ url, [FORCE_CONTENT]: forceContent, done, realm }, src) {
-     const { tab, [kFrameId]: frameId, [kTop]: isTop } = src;
-     const frameDoc = getFrameDocId(isTop, src[kDocumentId], frameId);
-     const tabId = tab.id;
-@@ -66,6 +76,9 @@ addPublicCommands({
-       startLoad(tabId, url, granted);
-     }
-     if (scripts) {
-+      // The content script reports whether the host gave it an isolated world, so this triage runs
-+      // with the truth for this document instead of guessing.
-+      setContentRealm(realm);
-       triageRealms(scripts, bag[FORCE_CONTENT] || forceContent, tabId, frameId, bag);
-       recordScripts(tabId, frameId, scripts, { reset: true });
-       addValueOpener(scripts, tabId, frameDoc);
-@@ -91,6 +104,7 @@ addPublicCommands({
-     [FORCE_CONTENT]: forceContent,
-     [CONTENT]: items,
-     [MORE]: moreKey,
-+    realm,
-     url,
-   }, src) {
-     if (!isApplied) return; // the user disabled injection right after page started loading
-@@ -105,6 +119,7 @@ addPublicCommands({
-       || { [SCRIPTS]: [] }; // scripts got removed or the url got blacklisted after GetInjected
-     const envCache = (env[PROMISE] ? await env[PROMISE] : env)[S_CACHE];
-     const scripts = prepareScripts(env);
-+    setContentRealm(realm);
-     triageRealms(scripts, forceContent, tabId, frameId);
-     recordScripts(tabId, frameId, scripts);
-     addValueOpener(scripts, tabId, getFrameDocId(isTop, src[kDocumentId], frameId));
-diff --git a/src/background/utils/requests-core.js b/src/background/utils/requests-core.js
-index 5c81dad..8d122c5 100644
---- a/src/background/utils/requests-core.js
-+++ b/src/background/utils/requests-core.js
-@@ -1,5 +1,4 @@
- import { buffer2string, isEmpty, noop } from '@/common';
--import browser from '@/common/browser';
- import { forEachEntry } from '@/common/object';
- import { CHROME } from './ua';
- 
-diff --git a/src/background/utils/requests.js b/src/background/utils/requests.js
-index 8977176..0f782e2 100644
---- a/src/background/utils/requests.js
-+++ b/src/background/utils/requests.js
-@@ -1,5 +1,4 @@
- import { keepAlive, leaseBlobUrl, noop, sendTabCmd, string2uint8array } from '@/common';
--import browser from '@/common/browser';
- import { CHARSET_UTF8, FORM_URLENCODED, UA_PROPS, UPLOAD } from '@/common/consts';
- import { deepEqual, forEachEntry, forEachValue } from '@/common/object';
- import { kGmDownloadViaApi } from '@/common/options-defaults';
-diff --git a/src/background/utils/storage-cache.js b/src/background/utils/storage-cache.js
-index d24f2a1..0cc6f8a 100644
---- a/src/background/utils/storage-cache.js
-+++ b/src/background/utils/storage-cache.js
-@@ -1,5 +1,4 @@
- import { ensureArray, ignoreChromeErrors, isEmpty, keepAlive } from '@/common';
--import browser from '@/common/browser';
- import initCache from '@/common/cache';
- import { INFERRED, WATCH_STORAGE } from '@/common/consts';
- import { deepCopy, deepCopyDiff, deepSize, forEachEntry } from '@/common/object';
-diff --git a/src/background/utils/storage.js b/src/background/utils/storage.js
-index 9345d86..b74fadb 100644
---- a/src/background/utils/storage.js
-+++ b/src/background/utils/storage.js
-@@ -1,5 +1,4 @@
- import { initHooks } from '@/common';
--import browser from '@/common/browser';
- import { mapEntry } from '@/common/object';
- import { ensureArray } from '@/common/util';
- import { addOwnCommands } from './init';
-diff --git a/src/background/utils/tld-impl-mv3.js b/src/background/utils/tld-impl-mv3.js
-index 8fa88f4..f2e9295 100644
---- a/src/background/utils/tld-impl-mv3.js
-+++ b/src/background/utils/tld-impl-mv3.js
-@@ -1,5 +1,4 @@
- // This module is bundled as tld.js for MV3 in webpack.conf.js
--import browser from '@/common/browser';
- import { TLDJS } from '@/common/consts';
- 
- export const browserPublicSuffix = browser.publicSuffix;
-diff --git a/src/background/utils/ua.js b/src/background/utils/ua.js
-index fd657d3..9b5138a 100644
---- a/src/background/utils/ua.js
-+++ b/src/background/utils/ua.js
-@@ -1,5 +1,5 @@
- import { browserWindows } from '@/common';
--import browser, { listenOnce } from '@/common/browser';
-+import { listenOnce } from '@/common/browser';
- import { addOwnCommands, initDependency } from './init';
- 
- export const {
 diff --git a/src/common/browser-scripts-api.js b/src/common/browser-scripts-api.js
-index 059d270..f5ca90e 100644
+index 69f31c1e..03a25416 100644
 --- a/src/common/browser-scripts-api.js
 +++ b/src/common/browser-scripts-api.js
-@@ -1,51 +1,174 @@
--import browser from '@/common/browser';
- import { i18n } from '@/common/util';
- 
- export const INJECTED_DATA_ID = '1000';
+@@ -4,46 +4,100 @@ export const INJECTED_DATA_ID = '1000';
  export const INJECTED_API_ID = '1001';
--export const extensionDetailsUrl = __.MV3 && `chrome://extensions/?id=${chrome.runtime.id}`;
--
+ export const extensionDetailsUrl = __.MV3 && `chrome://extensions/?id=${chrome.runtime.id}`;
+ 
 -export const executeScript = __.MV3
 -  ? async (tabId, code, runAt, frameId) => (await chrome.userScripts.execute({
 -    js: [{code}],
@@ -546,18 +152,6 @@ index 059d270..f5ca90e 100644
 -    target: {tabId, frameIds: frameId == null ? undefined : [frameId]},
 -  }))[0].result
 -  : async (tabId, code, runAt, frameId) => (await browser.tabs.executeScript(tabId, {
-+/**
-+ * Where this browser keeps the page with the extension's own settings.
-+ *
-+ * A WebView2 host (Edge's engine, `Edg/` in the user agent, or `chrome.webview` in a page) never
-+ * loads `chrome://extensions`, so the panel would offer a link that goes nowhere; its own
-+ * extensions page is the place a user can look at.
-+ */
-+export const extensionDetailsUrl = !__.MV3 ? ''
-+  : typeof chrome.webview === 'object' || /\bEdg\/\d/.test(navigator.userAgent)
-+    ? 'litebrowser://extensions'
-+    : `chrome://extensions/?id=${chrome.runtime.id}`;
-+
 +/**
 + * Chrome exposes `chrome.userScripts` only after the user turns on "Allow User Scripts" for this
 + * extension in `chrome://extensions`. A WebView2 host has no such UI (its extensions page does not
@@ -567,20 +161,6 @@ index 059d270..f5ca90e 100644
 +export const userScriptsAPI = __.MV3 ? chrome.userScripts : null;
 +/** Whether a script's code can still be pushed into a page's content realm as a string. */
 +export const canInjectContentAPI = !__.MV3 || !!userScriptsAPI;
-+
-+/**
-+ * Whether the host gave the document an isolated world of its own (`lb-realm`), where a content
-+ * script's code string can be evaluated even though the extension's own world has a CSP.
-+ *
-+ * Only the content script can see that world, so it reports what it found with `GetInjected` and
-+ * `InjectionFeedback`, and only the triage those two run is affected. This is deliberately apart
-+ * from `canInjectContentAPI`: `registerScriptData` must keep asking the latter, where an early
-+ * return is what stops it from calling `userScriptsAPI.register` when there is no such API.
-+ */
-+export let canInjectContentRealm = false;
-+
-+/** @param {boolean} val - what the reporting content script saw in its document */
-+export const setContentRealm = val => (canInjectContentRealm = !!val);
 +
 +/** The injector content script: `injected-web.js` sets up the realm bridge, `injected.js` starts
 + * injection and runs the content-realm part. Both run in the same isolated world, after which the
@@ -598,44 +178,6 @@ index 059d270..f5ca90e 100644
 +const INJECTED_WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval';"
 +  + "style-src * 'unsafe-inline' data: blob:";
 +
-+/**
-+ * Runs in the target tab's own isolated world and relays `code` to the page bridge the host
-+ * installs. `ExecuteScript` on the host side is not subject to the page's CSP, which is what makes
-+ * this the one way left to run a code string without `chrome.userScripts`.
-+ *
-+ * Serialized by the browser through `toString()`, so it must not refer to anything outside itself.
-+ * @param {string} code
-+ * @return {Promise<*>}
-+ */
-+function relayToPage(code) {
-+  return new Promise((resolve, reject) => {
-+    let bridged = false;
-+    const onPong = () => { bridged = true; };
-+    window.addEventListener('lb-host-eval-pong', onPong, true);
-+    window.dispatchEvent(new CustomEvent('lb-host-eval-ping'));
-+    window.removeEventListener('lb-host-eval-pong', onPong, true);
-+    if (!bridged) {
-+      reject(new Error('The browser host did not install the page bridge'));
-+      return;
-+    }
-+    const token = 'r' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-+    const timer = setTimeout(() => stop(null), 5000);
-+    const stop = value => {
-+      clearTimeout(timer);
-+      window.removeEventListener('lb-host-eval-done', onDone, true);
-+      resolve(value);
-+    };
-+    const onDone = evt => {
-+      const detail = evt && evt.detail;
-+      if (detail && detail.token === token) stop(detail.value === undefined ? null : detail.value);
-+    };
-+    window.addEventListener('lb-host-eval-done', onDone, true);
-+    window.dispatchEvent(new CustomEvent('lb-host-eval', {
-+      detail: { token, code },
-+    }));
-+  });
-+}
-+
 +export const executeScript = !__.MV3
 +  ? async (tabId, code, runAt, frameId) => (await browser.tabs.executeScript(tabId, {
      code,
@@ -644,24 +186,14 @@ index 059d270..f5ca90e 100644
 -  }))[0];
 +  }))[0]
 +  : async (tabId, code, runAt, frameId) => {
-+    if (userScriptsAPI) {
-+      return (await userScriptsAPI.execute({
-+        js: [{ code }],
-+        injectImmediately: runAt === 'document_start' || !!runAt,
-+        target: { tabId, frameIds: frameId == null ? undefined : [frameId] },
-+      }))[0].result;
-+    }
-+    // Without `userScripts` the code cannot be compiled in the isolated world at all, so it goes to
-+    // the page realm through the host's bridge instead, and the value it evaluates to comes back.
-+    const [injected] = await chrome.scripting.executeScript({
++    if (!userScriptsAPI) throw new Error(i18n('userScriptsPermissionNote'));
++    return (await userScriptsAPI.execute({
++      js: [{ code }],
++      injectImmediately: runAt === 'document_start' || !!runAt,
 +      target: { tabId, frameIds: frameId == null ? undefined : [frameId] },
-+      func: relayToPage,
-+      args: [code],
-+    });
-+    return injected?.result;
++    }))[0].result;
 +  };
  
--/** @return {Promise<?string>} Nothing on success, error text otherwise */
 +/**
 + * Registers the injector, which every page needs before a script can be injected.
 + * Nothing to do for MV2: its content scripts are declared in the manifest.
@@ -741,217 +273,11 @@ index 059d270..f5ca90e 100644
 +    if (isInstall || !/Duplicate script ID/.test(err.message)) throw err;
 +  }
 +}
-diff --git a/src/common/browser.js b/src/common/browser.js
-index 64f1021..f0ab0d0 100644
---- a/src/common/browser.js
-+++ b/src/common/browser.js
-@@ -2,18 +2,45 @@ let browser = !__.WEB && (__.MV3 ? chrome : global.browser);
- const kAddListener = 'addListener';
- const kRemoveListener = 'removeListener';
- const kSendMessage = 'sendMessage';
--const chromeRuntime = !__.WEB && __.MV3 && chrome.runtime;
--export const vivaldiRuntimeBug = __.INJECTED && __.MV3 && !chromeRuntime[kSendMessage];
- 
--if (__.WEB || vivaldiRuntimeBug) {
-+if (__.WEB) {
- // Since this also runs in a content script we'll guard against implicit global variables
- // for DOM elements with 'id' attribute which is a standard feature, more info:
- // https://github.com/mozilla/webextension-polyfill/pull/153
- // https://html.spec.whatwg.org/multipage/window-object.html#named-access-on-the-window-object
- } else if (__.MV3 || !IS_FIREFOX_MV2 && !browser?.runtime) {
--  const { bind } = setOwnProp; // any global function from safe-globals-shared.js
-+  const { Proxy: SafeProxy } = global;
-+  const { bind } = SafeProxy;
-+  const safeObjectCreate = Object.create; // eslint-disable-line no-restricted-syntax
-   const MESSAGE = 'message';
-   const STACK = 'stack';
-+  const runtime = chrome.runtime;
-+  const isSyncMethodName = key => key === kAddListener
-+    || key === kRemoveListener
-+    || key === 'hasListener'
-+    || key === 'hasListeners';
-+  /** API types or enums or literal constants */
-+  const proxyHandler = {
-+    __proto__: null,
-+    get({ src, meta }, key, target) {
-+      let res = src[key];
-+      if (res != null) {
-+        meta = meta?.[key];
-+        if (isFunction(meta)) {
-+          res = meta(src, res);
-+        } else if (isFunction(res)) {
-+          res = meta === 0 || isSyncMethodName(key) || !hasOwnProperty(src, key)
-+            ? res::bind(src)
-+            : wrapAsync(src, res);
-+        } else if (meta !== 0 && isObject(res)) {
-+          res = proxifyGroup(res, meta);
-+        }
-+      }
-+      setOwnProp(target, key, res);
-+      return res;
-+    },
-+  };
-+  const proxifyGroup = (src, meta) => safeObjectCreate(new SafeProxy({ src, meta }, proxyHandler));
-   /**
-    * @param {Object} thisArg - original API group
-    * @param {function} func - original API function
-@@ -34,7 +61,7 @@ if (__.WEB || vivaldiRuntimeBug) {
-       const stackInfo = new SafeError(`callstack before invoking ${func.name || 'chrome API'}:`);
-       // A single parameter `result` is fine because we don't use API that return more
-       const cb = result => {
--        const runtimeErr = chromeRuntime.lastError;
-+        const runtimeErr = runtime.lastError;
-         const err = runtimeErr || (
-           preprocessorFunc
-             ? preprocessorFunc(resolve, result)
-@@ -131,46 +158,17 @@ if (__.WEB || vivaldiRuntimeBug) {
-   if (__.MV3) {
-     browser = chrome;
-     let obj;
--    chromeRuntime[kSendMessage] = wrapSendMessage(chromeRuntime, chromeRuntime[kSendMessage]);
-+    runtime[kSendMessage] = wrapSendMessage(runtime, runtime[kSendMessage]);
-     if (__.EXT) {
-       obj = chrome.tabs;
-       obj[kSendMessage] = wrapSendMessage(obj, obj[kSendMessage]);
-     }
--    obj = chromeRuntime.onMessage;
-+    obj = runtime.onMessage;
-     obj[kAddListener] = onMessageAddListener(obj, obj[kAddListener]);
--    if (__.SW && (obj = chromeRuntime.onUserScriptMessage)) {
-+    if (__.SW && (obj = runtime.onUserScriptMessage)) {
-       obj[kAddListener] = onMessageAddListener(obj, obj[kAddListener]);
-     }
-   } else {
--    const SafeProxy = Proxy;
--    const safeObjectCreate = Object.create; // eslint-disable-line no-restricted-syntax
--    /** API types or enums or literal constants */
--    const proxyHandler = {
--      __proto__: null,
--      get({ src, meta }, key, target) {
--        let res = src[key];
--        if (res != null) {
--          meta = meta?.[key];
--          if (isFunction(meta)) {
--            res = meta(src, res);
--          } else if (isFunction(res)) {
--            res = meta === 0
--            || key === kAddListener
--            || key === kRemoveListener
--            || key === 'hasListener'
--            || key === 'hasListeners'
--            || !hasOwnProperty(src, key)
--              ? res::bind(src)
--              : wrapAsync(src, res);
--          } else if (meta !== 0 && isObject(res)) {
--            res = proxifyGroup(res, meta);
--          }
--        }
--        setOwnProp(target, key, res);
--        return res;
--      },
--    };
--    const proxifyGroup = (src, meta) => safeObjectCreate(new SafeProxy({ src, meta }, proxyHandler));
-     /**
-      * 0 = non-async method or the entire group
-      * function = transformer like (originalObj, originalFunc): function
-@@ -193,7 +191,7 @@ if (__.WEB || vivaldiRuntimeBug) {
-       },
-     });
-   }
--  if (!__.INJECTED) global.browser = browser; // for debugging in devtools
-+  global.browser = browser;
- } else if (__.DEBUG && IS_FIREFOX) {
-   /* eslint-disable no-restricted-syntax */// this is a debug-only section
-   let counter = 0;
-diff --git a/src/common/consts.js b/src/common/consts.js
-index 221c30b..cc8ede9 100644
---- a/src/common/consts.js
-+++ b/src/common/consts.js
-@@ -120,5 +120,3 @@ export const kSortExec = 'exec';
- export const kSortSize = 'size';
- export const kSortUpdate = 'update';
- export const kSortVisit = 'visit';
--
--export const kDiscard = 'discard';
-diff --git a/src/confirm/views/app.vue b/src/confirm/views/app.vue
-index f5a844b..132d6f3 100644
---- a/src/confirm/views/app.vue
-+++ b/src/confirm/views/app.vue
-@@ -121,7 +121,6 @@ import {
-   debounce, formatByteLength, getFullUrl, getLocaleString, getScriptHome, i18n, isRemote,
-   makePause, sendCmdDirectly, trueJoin,
- } from '@/common';
--import browser from '@/common/browser';
- import { FMT_SIZE_KB_MB } from '@/common/consts';
- import { keyboardService, isMacintosh } from '@/common/keyboard';
- import initCache from '@/common/cache';
-diff --git a/src/injected/content/bridge.js b/src/injected/content/bridge.js
-index 62b1924..cf0c9ed 100644
---- a/src/injected/content/bridge.js
-+++ b/src/injected/content/bridge.js
-@@ -1,4 +1,4 @@
--import browser, { vivaldiRuntimeBug } from '@/common/browser'; // eslint-disable-line no-restricted-imports
-+import browser from '@/common/browser'; // eslint-disable-line no-restricted-imports
- import { sendCmd } from './util';
- 
- const handlers = createNullObj();
-@@ -76,15 +76,13 @@ export let post;
- /** @type {function(VMInjection)[]} */
- export let onScripts = [];
- 
--if (!__.MV3 || !vivaldiRuntimeBug) {
--  browser.runtime.onMessage.addListener(({ cmd, data }, src) => {
--    if ((cmd = bgHandlers[cmd])) {
--      data = cmd(data, src);
--      if (data && isPromise(data)) data::then(null, logging.error);
--      return data;
--    }
--  });
--}
-+browser.runtime.onMessage.addListener(({ cmd, data }, src) => {
-+  if ((cmd = bgHandlers[cmd])) {
-+    data = cmd(data, src);
-+    if (data && isPromise(data)) data::then(null, logging.error);
-+    return data;
-+  }
-+});
- 
- /**
-  * @callback MessageFromGuestHandler
 diff --git a/src/injected/content/index.js b/src/injected/content/index.js
-index 61b665b..224c857 100644
+index fdad4f51..70a847a6 100644
 --- a/src/injected/content/index.js
 +++ b/src/injected/content/index.js
-@@ -1,4 +1,3 @@
--import { vivaldiRuntimeBug } from '@/common/browser'; // eslint-disable-line no-restricted-imports
- import * as bridge from './bridge';
- import { onClipboardCopy } from './clipboard';
- import { injectPageSandbox, injectScripts } from './inject';
-@@ -9,8 +8,13 @@ import { download } from './requests';
- import './tabs';
- import { sendCmd } from './util';
- import { isEmpty, XHR_COOKIE_RE } from '../util';
-+import { realmInit } from '../host-eval';
- import { Run, finish } from './cmd-run';
- 
-+// The host's isolated world hands its token to the first `hello` only, and a page script that got
-+// there first would be able to run code in it: this has to run before anything else in the document.
-+const hasHostRealm = realmInit();
-+
- // Make sure to call obj::method() in code that may run after CONTENT userscripts
- async function init() {
-   const isXml = document instanceof XMLDocument;
-@@ -26,6 +30,9 @@ async function init() {
-     // XML document's appearance breaks when script elements are added
-     [FORCE_CONTENT]: isXml,
-     done: !!(regData || xhrData),
-+    // Whether this document has the host's isolated world: the background cannot see it, and only
-+    // a `@inject-into content` script's triage depends on the answer.
-+    realm: hasHostRealm,
-   }, {
-     retry: true,
-   });
-@@ -46,7 +53,8 @@ async function init() {
+@@ -45,7 +45,8 @@ async function init() {
      // In MV2 build `IS_FIREFOX` is compiled to `IS_FIREFOX_MV2`
      IS_FIREFOX_MV2 = parseFloat(info.ua.browserVersion); // eslint-disable-line no-global-assign
    }
@@ -961,45 +287,37 @@ index 61b665b..224c857 100644
      bridge.addHandlers({ GetScriptVer: true });
      bridge.post('Expose', data[EXPOSE]);
    }
-@@ -95,10 +103,8 @@ bridge.addHandlers({
+@@ -94,8 +95,8 @@ bridge.addHandlers({
    UpdateValue: REIFY,
  });
  
--if (!__.MV3 || !vivaldiRuntimeBug) {
--  init().catch(IS_FIREFOX && logging.error);
--  // Firefox can't show exceptions in content scripts
--}
+-init().catch(IS_FIREFOX && logging.error);
+-// Firefox can't show exceptions in content scripts
 +// A content script's failures used to be swallowed outside Firefox, which hides a broken injection.
 +init().catch(logging.error);
  
  async function getRegistration(viaMessaging) {
    if (__.DEBUG) viaMessaging.then(console.info.bind(null, 'GetInjected'));
 diff --git a/src/injected/content/inject.js b/src/injected/content/inject.js
-index 3b6be35..7a7f558 100644
+index 3b6be35c..57941f56 100644
 --- a/src/injected/content/inject.js
 +++ b/src/injected/content/inject.js
 @@ -1,4 +1,5 @@
  import { bindEvents, CONSOLE_METHODS, fireBridgeEvent, META_STR } from '../util';
-+import { hostEval, hostEvalSupported, realmEval, realmSupported } from '../host-eval';
++import { hostEval, hostEvalSupported } from '../host-eval';
  import * as bridge from './bridge';
  import { Run } from './cmd-run';
  import { elemByTag, makeElem, nextTask, onElement, sendCmd } from './util';
-@@ -12,6 +13,14 @@ export let injectedRealms;
+@@ -12,6 +13,8 @@ export let injectedRealms;
  let contLists, pageLists;
  /** @type {?boolean} */
  let pageInjectable;
 +/** @type {?Promise} the host-backed page realm setup, once it was started */
 +let pageSandbox;
-+/** @type {?Promise} the host's isolated world, once it was asked for */
-+let realmSandbox;
-+/** Sends a message to the host's isolated world, once it answered */
-+let realmPost;
-+/** Buckets already handed to a realm, so a second call cannot inject the same scripts twice */
-+const delivered = createNullObj();
  let frameEventWnd;
  /** @type {ShadowRoot} */
  let injectedRoot;
-@@ -34,6 +43,8 @@ if (!__.MV3) bridge.addHandlers({
+@@ -34,6 +37,8 @@ if (!__.MV3) bridge.addHandlers({
  });
  
  export function injectPageSandbox(data) {
@@ -1008,7 +326,7 @@ index 3b6be35..7a7f558 100644
    pageInjectable = false;
    const VAULT_WRITER = data[kSessionId] + 'VW';
    const VAULT_WRITER_ACK = VAULT_WRITER + '*';
-@@ -42,6 +53,24 @@ export function injectPageSandbox(data) {
+@@ -42,6 +47,24 @@ export function injectPageSandbox(data) {
    const contentId = safeGetUniqId();
    const webId = safeGetUniqId();
    nonce = data.nonce;
@@ -1033,7 +351,759 @@ index 3b6be35..7a7f558 100644
    if (IS_FIREFOX) {
      // In FF, content scripts running in a same-origin frame cannot directly call parent's functions
      window::on(VAULT_WRITER, evt => {
-@@ -120,6 +149,45 @@ export function injectPageSandbox(data) {
+@@ -138,8 +161,13 @@ export async function injectScripts(data, info, isXml) {
+   bridge.setPathMaps(createNullObj());
+   if (isXml || data[FORCE_CONTENT]) {
+     pageInjectable = false;
++  } else if (pageSandbox) {
++    // Started earlier for `Expose`: scripts must not be triaged before the page realm answers.
++    await pageSandbox;
+   } else if (data[PAGE] && pageInjectable == null) {
+-    injectPageSandbox(data);
++    // A host-backed page realm answers a task later, and nothing may be injected before it does.
++    const handshake = injectPageSandbox(data);
++    if (handshake) await handshake;
+   }
+   const toContent = data[SCRIPTS]
+     .filter(scr => triageScript(scr) === CONTENT)
+@@ -196,6 +224,8 @@ export async function injectScripts(data, info, isXml) {
+ }
+ 
+ function didPageLoseInjectability(toContent, scripts) {
++  // A host-backed page realm runs code regardless of the page's CSP, so it cannot be lost this way.
++  if (hostEvalSupported()) return;
+   let res;
+   if (!toContent) { // self-invoked
+     pageInjectable = false;
+@@ -261,6 +291,12 @@ function triageScript(script) {
+ function inject(item, iframeCb) {
+   const { code } = item;
+   const isCodeArray = isObject(code);
++  if (hostEvalSupported()) {
++    hostEval(isCodeArray ? code.join('') : code)
++      .then(error => { if (error) log(ERROR, [item.displayName], error); })
++      .then(iframeCb);
++    return;
++  }
+   const script = makeElem('script', !isCodeArray && code);
+   // Firefox ignores sourceURL comment when a syntax error occurs so we'll print the name manually
+   const onError = IS_FIREFOX && !iframeCb && (e => {
+diff --git a/src/injected/host-eval.js b/src/injected/host-eval.js
+new file mode 100644
+index 00000000..e71d50b0
+--- /dev/null
++++ b/src/injected/host-eval.js
+@@ -0,0 +1,61 @@
++/**
++ * The protocol for running page-realm code through the browser host.
++ *
++ * Chrome 128+ wraps a content script's isolated world in its own CSP (`script-src 'self'
++ * 'wasm-unsafe-eval' 'inline-speculation-rules'`), so an extension there can neither `eval` nor
++ * insert an inline <script>, which is the only way a userscript code string becomes a running
++ * script. A host that cannot offer `chrome.userScripts` (WebView2 has no switch for it) instead
++ * installs a small bridge into the page before any page script (see LiteBrowser's page_bridge.js);
++ * that bridge relays a request to the host, and the host evaluates the code there, where no CSP
++ * applies. The dispatches below are DOM events, so both halves of the extension can use them from
++ * either world, and a ping is answered before `dispatch` returns.
++ */
++
++const PING = 'lb-host-eval-ping';
++const PONG = 'lb-host-eval-pong';
++const REQUEST = 'lb-host-eval';
++const RESPONSE = 'lb-host-eval-done';
++
++/** @type {?boolean} */
++let ok;
++
++/** Whether this browser host evaluates page-realm code for the extension. */
++export function hostEvalSupported() {
++  if (ok == null) {
++    ok = false;
++    const onPong = () => { ok = true; };
++    window::on(PONG, onPong, true);
++    window::fire(new SafeCustomEvent(PING));
++    window::off(PONG, onPong, true);
++  }
++  return ok;
++}
++
++/**
++ * Runs `code` in the page realm through the host.
++ *
++ * The host answers out of band, so this settles a task later than the call: anything the code does
++ * to the document has happened by then. It resolves with the error text when the code could not
++ * run, or null.
++ * @return {Promise<?string>}
++ */
++export function hostEval(code) {
++  const token = safeGetUniqId();
++  return new Promise(resolve => {
++    const timer = setTimeout(() => done('the host did not answer'), 5000);
++    const done = error => {
++      clearTimeout(timer);
++      window::off(RESPONSE, onDone, true);
++      resolve(error);
++    };
++    const onDone = evt => {
++      const detail = evt::getDetail();
++      if (detail && detail.token === token) done(detail.error);
++    };
++    window::on(RESPONSE, onDone, true);
++    window::fire(new SafeCustomEvent(REQUEST, {
++      __proto__: null,
++      detail: { __proto__: null, token, code },
++    }));
++  });
++}
+diff --git a/src/injected/web/index.js b/src/injected/web/index.js
+index 36929718..2777c8b2 100644
+--- a/src/injected/web/index.js
++++ b/src/injected/web/index.js
+@@ -1,4 +1,5 @@
+ import * as bridge from './bridge';
++import { hostEvalSupported } from '../host-eval';
+ import { GM_API_CTX } from './gm-api';
+ import { makeGmApiWrapper } from './gm-api-wrapper';
+ import './gm-values';
+@@ -81,7 +82,10 @@ bridge.addHandlers({
+   async Plant({ data: dataKey, win: winKey }) {
+     setOwnProp(window, winKey, onCodeSet, true, 'set');
+     /* Cleaning up for a script that didn't compile at all due to a syntax error.
+-     * Note that winKey can be intercepted via MutationEvent in this case. */
++     * Note that winKey can be intercepted via MutationEvent in this case.
++     * A host that evaluates page code answers a task later than this call, so the setter has to
++     * outlive the cleanup: the code removes it in `onCodeSet` once it arrives. */
++    if (hostEvalSupported()) return;
+     await 0;
+     delete toRun[dataKey];
+     delete window[winKey];
+
+base-commit: 2c2efb2d4cefc69d89e962713941e982471d710c
+From 5115c244b0518fa79fb8d43d635948cc57010a84 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mkso4ka@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 01:25:24 +0300
+Subject: [PATCH] Keep the injection path working on a host without
+ chrome.userScripts
+
+A WebView2 host has no way to turn on the per-extension "Allow User Scripts"
+switch, so the injector is registered through chrome.scripting and the page
+realm is supplied by the host. This finishes that path:
+
+- frames: the injector already runs in every frame, and a frame's request is
+  now answerable, so a script's code is executed in the frame its page is in;
+- errors: an exception thrown by a userscript is caught where it is raised and
+  logged, instead of disappearing because the host cannot report it;
+- @unwrap: the code must reach the page before `Run` tells the page to run it,
+  so the host-backed injection is awaited;
+- @inject-into content: without chrome.userScripts the content realm cannot
+  compile a code string, so such a script runs through the page realm path;
+- executeScript: falls back to a self-contained relay through the host, which
+  is the only way left to run a code string and get its value back;
+- the MCP connection a user approved is remembered and restored when the
+  service worker starts again;
+- the CSP nonce collector is gone: page code is provided by the host now, so
+  there is no inline script element to give a nonce to.
+---
+ src/background/utils/mcp.js               | 43 +++++++++++++++++
+ src/background/utils/preinject-core.js    | 39 ++++++----------
+ src/background/utils/preinject-prepare.js | 11 ++++-
+ src/common/browser-scripts-api.js         | 57 +++++++++++++++++++++--
+ src/injected/content/inject.js            |  8 ++--
+ src/injected/web/index.js                 |  9 +++-
+ 6 files changed, 131 insertions(+), 36 deletions(-)
+
+diff --git a/src/background/utils/mcp.js b/src/background/utils/mcp.js
+index 264040d3..c9afa62f 100644
+--- a/src/background/utils/mcp.js
++++ b/src/background/utils/mcp.js
+@@ -32,6 +32,22 @@ let client = null;
+ let status = 'idle';
+ let current = null;
+ 
++/** Where an approved connection is remembered, so a browser restart does not ask again. */
++const S_MCP = 'mcp';
++
++/** Whether this worker already looked for a remembered connection. */
++let restoreTried = false;
++
++async function rememberConnection(record) {
++  try {
++    await chrome.storage.local.set({ [S_MCP]: record });
++  } catch { /* a lost pairing is not worth breaking the connection over */ }
++}
++
++function forgetConnection() {
++  chrome.storage.local.remove(S_MCP).catch(() => {});
++}
++
+ /** Whether an agent may read this tab: the server is up and the user granted the tab */
+ const isObserving = tabId => status === 'open' && hasGrant(tabId);
+ const getObservedTab = src => {
+@@ -62,6 +78,7 @@ addOwnCommands({
+     client?.close();
+     client = current = null;
+     status = 'idle';
++    forgetConnection();
+     dropGrants();
+     clearObserved();
+     clearExecution();
+@@ -166,6 +183,8 @@ export function openMcpAuthorization(tabId) {
+ function connect({ port, token }) {
+   client?.close();
+   current = { port };
++  // Remembered before the attempt: a bridge that is briefly down should still be retried later.
++  storage.base.setOne(S_MCP, { port, token });
+   client = createClient({
+     host: HOST,
+     port,
+@@ -187,6 +206,30 @@ function connect({ port, token }) {
+   client.connect();
+ }
+ 
++/**
++ * Connects to the bridge an earlier session approved. The token is remembered on the extension's
++ * own disk, so the browser restarting does not turn into another confirmation prompt.
++ */
++async function restoreSavedConnection() {
++  if (restoreTried) return;
++  restoreTried = true;
++  let saved;
++  try {
++    ({ [S_MCP]: saved } = await chrome.storage.local.get(S_MCP));
++  } catch {
++    return; /* an unreadable record simply means there is nothing to restore */
++  }
++  if (!(saved?.port > 0 && saved.token) || status !== 'idle') return;
++  /* The bridge this browser runs may start after this worker wakes, so a first attempt can fail
++   * for no reason at all: keep trying for a moment before giving up on the remembered pairing. */
++  for (let attempt = 0; attempt < 10 && status !== 'open'; attempt++) {
++    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000));
++    if (status === 'idle' || status === 'closed') connect(saved);
++  }
++}
++
++restoreSavedConnection();
++
+ function getAliveScript(id) {
+   const script = getScriptById(id);
+   if (!script || script.config.removed) {
+diff --git a/src/background/utils/preinject-core.js b/src/background/utils/preinject-core.js
+index 759be375..c04f6d6e 100644
+--- a/src/background/utils/preinject-core.js
++++ b/src/background/utils/preinject-core.js
+@@ -155,20 +155,19 @@ function toggleXhrInject(enable) {
+   }
+ }
+ 
+-function togglePreinject(enable) {
+-  isApplied = enable;
+-  // Using onSendHeaders because onHeadersReceived in Firefox fires *after* content scripts.
+-  // And even in Chrome a site may be so fast that preinject on onHeadersReceived won't be useful.
+-  const onOff = `${enable ? 'add' : 'remove'}Listener`;
+-  const config = enable ? API_CONFIG : undefined;
+-  browser.webRequest.onSendHeaders[onOff](onSendHeaders, config);
+-  if (!isApplied /* remove the listener */
+-  // Firefox needs the 'nonce' detector for its strict-CSP handling. Chromium needs it too now that
+-  // the page realm is the only realm this build can inject into: a script element runs on a strict
+-  // CSP page only with the page's own nonce.
+-  || (__.MV3 || IS_FIREFOX) && !xhrInject && injectInto !== CONTENT) {
+-    API_HEADERS_RECEIVED[onOff](onHeadersReceived, config, config && API_EXTRA);
+-  }
++  function togglePreinject(enable) {
++    isApplied = enable;
++    // Using onSendHeaders because onHeadersReceived in Firefox fires *after* content scripts.
++    // And even in Chrome a site may be so fast that preinject on onHeadersReceived won't be useful.
++    const onOff = `${enable ? 'add' : 'remove'}Listener`;
++    const config = enable ? API_CONFIG : undefined;
++    browser.webRequest.onSendHeaders[onOff](onSendHeaders, config);
++    // Only Firefox needs the header listener: its strict-CSP handling answers with a modified
++    // policy. A Chromium build runs page code through the host bridge instead, which no policy
++    // applies to, so there is nothing to read the headers for.
++    if (!isApplied || IS_FIREFOX && !xhrInject && injectInto !== CONTENT) {
++      API_HEADERS_RECEIVED[onOff](onHeadersReceived, config, config && API_EXTRA);
++    }
+   tabsOnRemoved[onOff](onTabRemoved);
+   browser.tabs.onReplaced[onOff](onTabReplaced);
+   if (!enable) {
+@@ -201,12 +200,6 @@ function onSendHeaders(info) {
+ function onHeadersReceived(info) {
+   const key = getKey(info.url, isTopFrame(info));
+   const bag = cache.get(key);
+-  // Chromium: the page realm is the only realm available in this build, and a strict CSP lets our
+-  // script element run only with the page's own nonce, so it is taken from the headers here.
+-  if (__.MV3 && bag?.[INJECT]?.[SCRIPTS] && !bag[FORCE_CONTENT]) {
+-    const nonce = findCspNonce(info[kResponseHeaders]);
+-    if (nonce) bag[INJECT].nonce = nonce;
+-  }
+   // The INJECT data is normally already in cache if code and values aren't huge
+   if (bag && !bag[FORCE_CONTENT] && bag[INJECT]?.[SCRIPTS] && !skippedTabs[info.tabId]) {
+     const res = xhrInject && prepareXhrBlob(info, bag);
+@@ -216,12 +209,6 @@ function onHeadersReceived(info) {
+   }
+ }
+ 
+-/** The nonce a page allows in its `Content-Security-Policy` scripts, if it has one. */
+-function findCspNonce(headers) {
+-  const h = headers?.find(findCspHeader);
+-  return h?.value.match(NONCE_RE)?.[1];
+-}
+-
+ export function injectContentRealm(toContent, tabId, frameId) {
+   for (const [id, dataKey] of toContent) {
+     const scr = cache.get(S_SCRIPT_PRE + id); // TODO: recreate if expired?
+diff --git a/src/background/utils/preinject-prepare.js b/src/background/utils/preinject-prepare.js
+index 2560cc15..6171314d 100644
+--- a/src/background/utils/preinject-prepare.js
++++ b/src/background/utils/preinject-prepare.js
+@@ -1,4 +1,5 @@
+ import { getScriptName, getScriptPrettyUrl, getUniqId, leaseBlobUrl } from '@/common';
++import { canInjectContentAPI } from '@/common/browser-scripts-api';
+ import {
+   __CODE, CACHE_KEYS, HOMEPAGE_URL, kDownloadMode, KNOWN_INJECT_INTO, kOrigTag, kTag, META_STR,
+   METABLOCK_RE, NEWLINE_END_RE, PROMISE, TL_AWAIT, UNWRAP,
+@@ -48,8 +49,14 @@ export const normalizeRealm = val => (
+ export const normalizeScriptRealm = (custom, meta) => (
+   normalizeRealm(custom[INJECT_INTO] || meta[INJECT_INTO])
+ );
++/**
++ * A content realm can only compile a code string where `chrome.userScripts` exists, so without it
++ * a script that asked for one runs in the page realm instead: it loses the isolation, but running
++ * beats not running, and every other part of the injection stays the same. A forced content realm
++ * (an XML document) keeps its own path, where the safety of the document decides.
++ */
+ const isContentRealm = (val, force) => (
+-  val === CONTENT || val === AUTO && force
++  force ? val !== PAGE : val === CONTENT && canInjectContentAPI
+ );
+ 
+ /**
+@@ -287,6 +294,8 @@ export function triageRealms(scripts, forceContent, tabId, frameId, bag) {
+       code = '';
+       toContent.push([scr.id, scr.key.data]);
+     } else {
++      // Asked for the content realm, which this build cannot compile: the page realm runs it.
++      if (scr[INJECT_INTO] === CONTENT) scr[INJECT_INTO] = PAGE;
+       metaStr[0] = '';
+       code = forceContent ? ID_BAD_REALM : scr[__CODE];
+       if (!forceContent) wantsPage = true;
+diff --git a/src/common/browser-scripts-api.js b/src/common/browser-scripts-api.js
+index 03a25416..90c0527f 100644
+--- a/src/common/browser-scripts-api.js
++++ b/src/common/browser-scripts-api.js
+@@ -30,6 +30,44 @@ const INJECTOR = {
+ const INJECTED_WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval';"
+   + "style-src * 'unsafe-inline' data: blob:";
+ 
++/**
++ * Runs in the target tab's own isolated world and relays `code` to the page bridge the host
++ * installs. `ExecuteScript` on the host side is not subject to the page's CSP, which is what makes
++ * this the one way left to run a code string without `chrome.userScripts`.
++ *
++ * Serialized by the browser through `toString()`, so it must not refer to anything outside itself.
++ * @param {string} code
++ * @return {Promise<*>}
++ */
++function relayToPage(code) {
++  return new Promise((resolve, reject) => {
++    let bridged = false;
++    const onPong = () => { bridged = true; };
++    window.addEventListener('lb-host-eval-pong', onPong, true);
++    window.dispatchEvent(new CustomEvent('lb-host-eval-ping'));
++    window.removeEventListener('lb-host-eval-pong', onPong, true);
++    if (!bridged) {
++      reject(new Error('The browser host did not install the page bridge'));
++      return;
++    }
++    const token = 'r' + Math.random().toString(36).slice(2) + Date.now().toString(36);
++    const timer = setTimeout(() => stop(null), 5000);
++    const stop = value => {
++      clearTimeout(timer);
++      window.removeEventListener('lb-host-eval-done', onDone, true);
++      resolve(value);
++    };
++    const onDone = evt => {
++      const detail = evt && evt.detail;
++      if (detail && detail.token === token) stop(detail.value === undefined ? null : detail.value);
++    };
++    window.addEventListener('lb-host-eval-done', onDone, true);
++    window.dispatchEvent(new CustomEvent('lb-host-eval', {
++      detail: { token, code },
++    }));
++  });
++}
++
+ export const executeScript = !__.MV3
+   ? async (tabId, code, runAt, frameId) => (await browser.tabs.executeScript(tabId, {
+     code,
+@@ -37,12 +75,21 @@ export const executeScript = !__.MV3
+     [RUN_AT]: runAt,
+   }))[0]
+   : async (tabId, code, runAt, frameId) => {
+-    if (!userScriptsAPI) throw new Error(i18n('userScriptsPermissionNote'));
+-    return (await userScriptsAPI.execute({
+-      js: [{ code }],
+-      injectImmediately: runAt === 'document_start' || !!runAt,
++    if (userScriptsAPI) {
++      return (await userScriptsAPI.execute({
++        js: [{ code }],
++        injectImmediately: runAt === 'document_start' || !!runAt,
++        target: { tabId, frameIds: frameId == null ? undefined : [frameId] },
++      }))[0].result;
++    }
++    // Without `userScripts` the code cannot be compiled in the isolated world at all, so it goes to
++    // the page realm through the host's bridge instead, and the value it evaluates to comes back.
++    const [injected] = await chrome.scripting.executeScript({
+       target: { tabId, frameIds: frameId == null ? undefined : [frameId] },
+-    }))[0].result;
++      func: relayToPage,
++      args: [code],
++    });
++    return injected?.result;
+   };
+ 
+ /**
+diff --git a/src/injected/content/inject.js b/src/injected/content/inject.js
+index 57941f56..236f6c78 100644
+--- a/src/injected/content/inject.js
++++ b/src/injected/content/inject.js
+@@ -292,10 +292,10 @@ function inject(item, iframeCb) {
+   const { code } = item;
+   const isCodeArray = isObject(code);
+   if (hostEvalSupported()) {
+-    hostEval(isCodeArray ? code.join('') : code)
++    // The promise matters for `@unwrap`, whose `Run` must not happen before the code is there.
++    return hostEval(isCodeArray ? code.join('') : code)
+       .then(error => { if (error) log(ERROR, [item.displayName], error); })
+       .then(iframeCb);
+-    return;
+   }
+   const script = makeElem('script', !isCodeArray && code);
+   // Firefox ignores sourceURL comment when a syntax error occurs so we'll print the name manually
+@@ -389,7 +389,9 @@ async function injectPageList(runAt) {
+       tardyQueueCheck([scr]);
+       // Exposing window.vmXXX setter just before running the script to avoid interception
+       if (!scr.meta.unwrap) bridge.post('Plant', scr.key);
+-      inject(scr);
++      // A host-backed page realm answers a task later, so the code is only there afterwards:
++      // `@unwrap` must not tell the page to run a script it has not received yet.
++      await inject(scr);
+       scr.code = '';
+       if (scr.meta.unwrap) Run(scr.id);
+     }
+diff --git a/src/injected/web/index.js b/src/injected/web/index.js
+index 2777c8b2..69c5966b 100644
+--- a/src/injected/web/index.js
++++ b/src/injected/web/index.js
+@@ -157,5 +157,12 @@ function onCodeSet(fn) {
+     el::remove();
+   }
+   bridge.post('Run', item.id);
+-  wrapper::fn(gm, logging.error);
++  /* The code is run by the host out of band when `chrome.userScripts` is missing, so an exception
++   * thrown by a userscript would otherwise vanish: nothing around this call catches it and the
++   * host only reports its own failures. */
++  try {
++    wrapper::fn(gm, logging.error);
++  } catch (e) {
++    logging.error(e);
++  }
+ }
+From d59835906a24363baede6cff81f8004a59d12e5e Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mkso4ka@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 02:03:59 +0300
+Subject: [PATCH] Point the extension-page link at the host's own page when
+ there is one
+
+A WebView2 host never loads chrome://extensions, so the dashboard's link to
+this extension's settings page went nowhere. Edge's engine (whose user agent
+carries Edg/, or chrome.webview in a page) now gets the host's extensions page
+instead, which is where a user can actually look at the extension.
+---
+ src/common/browser-scripts-api.js | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/src/common/browser-scripts-api.js b/src/common/browser-scripts-api.js
+index 90c0527f..f3e935c7 100644
+--- a/src/common/browser-scripts-api.js
++++ b/src/common/browser-scripts-api.js
+@@ -2,7 +2,17 @@ import { i18n } from '@/common/util';
+ 
+ export const INJECTED_DATA_ID = '1000';
+ export const INJECTED_API_ID = '1001';
+-export const extensionDetailsUrl = __.MV3 && `chrome://extensions/?id=${chrome.runtime.id}`;
++/**
++ * Where this browser keeps the page with the extension's own settings.
++ *
++ * A WebView2 host (Edge's engine, `Edg/` in the user agent, or `chrome.webview` in a page) never
++ * loads `chrome://extensions`, so the panel would offer a link that goes nowhere; its own
++ * extensions page is the place a user can look at.
++ */
++export const extensionDetailsUrl = !__.MV3 ? ''
++  : typeof chrome.webview === 'object' || /\bEdg\/\d/.test(navigator.userAgent)
++    ? 'litebrowser://extensions'
++    : `chrome://extensions/?id=${chrome.runtime.id}`;
+ 
+ /**
+  * Chrome exposes `chrome.userScripts` only after the user turns on "Allow User Scripts" for this
+From 0fc6a5c200fd7bd43474916b6c53e4ae826bda87 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Tue, 1 Dec 2026 15:53:34 +0300
+Subject: [PATCH] Run content-realm userscripts in a world the host owns
+
+Chrome 128+ wraps a content script's isolated world in a CSP of its own, so nothing can be
+compiled there without `chrome.userScripts`, and a WebView2 host has no such API. It does own a
+world of its own (`lb-realm`), created through CDP with a working eval, so a script that asks for
+`@inject-into content` runs there instead and stays out of the page's reach.
+
+That world hands out a token at document_start and takes code only with it, because nothing in a
+DOM event says which world sent it. The background learns whether the document has such a world
+from the content script: `GetInjected` and `InjectionFeedback` carry `realm`, and the triage keeps
+a content-realm script in the content realm only then. The code travels with the injection, and
+`GetWrappedCode` serves it on request for the fast paths prepared before the document exists.
+---
+ src/background/utils/preinject-core.js    |  17 +++
+ src/background/utils/preinject-prepare.js |  24 ++--
+ src/background/utils/preinject.js         |  22 +++-
+ src/common/browser-scripts-api.js         |  14 +++
+ src/injected/content/index.js             |   8 ++
+ src/injected/content/inject.js            | 137 ++++++++++++++++++++--
+ src/injected/host-eval.js                 |  87 ++++++++++++++
+ src/injected/web/index.js                 |  20 ++++
+ 8 files changed, 310 insertions(+), 19 deletions(-)
+
+diff --git a/src/background/utils/preinject-core.js b/src/background/utils/preinject-core.js
+index c04f6d6e..5957cb5c 100644
+--- a/src/background/utils/preinject-core.js
++++ b/src/background/utils/preinject-core.js
+@@ -210,6 +210,10 @@ function onHeadersReceived(info) {
+ }
+ 
+ export function injectContentRealm(toContent, tabId, frameId) {
++  // Without `chrome.userScripts` nothing can be compiled in the extension's world, and
++  // `executeScript` would fall back to the page realm: a host that gave the document a realm of its
++  // own is fed by the content script instead, so this path has nothing to do for it.
++  if (!canInjectContentAPI) return;
+   for (const [id, dataKey] of toContent) {
+     const scr = cache.get(S_SCRIPT_PRE + id); // TODO: recreate if expired?
+     if (!scr || scr.key.data !== dataKey) continue;
+@@ -222,6 +226,19 @@ export function injectContentRealm(toContent, tabId, frameId) {
+   }
+ }
+ 
++/**
++ * The wrapped code of a prepared script: what a browser would compile in the extension's world, and
++ * what the host's isolated world evaluates instead when `chrome.userScripts` is missing.
++ *
++ * The injection usually carries it, but a fast path prepared before the document (the header blob)
++ * cannot know that the host has such a world, so the content script asks for it here.
++ * @param {number} id
++ * @return {string[] | void}
++ */
++export function getWrappedCode(id) {
++  return cache.get(S_SCRIPT_PRE + id)?.[__CODE];
++}
++
+ // TODO: rework the whole thing to register scripts individually with real `matches`
+ // (this will also allow proper handling of @noframes)
+ export function registerScriptData(inject, url) {
+diff --git a/src/background/utils/preinject-prepare.js b/src/background/utils/preinject-prepare.js
+index 6171314d..2223af54 100644
+--- a/src/background/utils/preinject-prepare.js
++++ b/src/background/utils/preinject-prepare.js
+@@ -1,5 +1,5 @@
+ import { getScriptName, getScriptPrettyUrl, getUniqId, leaseBlobUrl } from '@/common';
+-import { canInjectContentAPI } from '@/common/browser-scripts-api';
++import { canInjectContentAPI, canInjectContentRealm, setContentRealm } from '@/common/browser-scripts-api';
+ import {
+   __CODE, CACHE_KEYS, HOMEPAGE_URL, kDownloadMode, KNOWN_INJECT_INTO, kOrigTag, kTag, META_STR,
+   METABLOCK_RE, NEWLINE_END_RE, PROMISE, TL_AWAIT, UNWRAP,
+@@ -50,13 +50,14 @@ export const normalizeScriptRealm = (custom, meta) => (
+   normalizeRealm(custom[INJECT_INTO] || meta[INJECT_INTO])
+ );
+ /**
+- * A content realm can only compile a code string where `chrome.userScripts` exists, so without it
+- * a script that asked for one runs in the page realm instead: it loses the isolation, but running
+- * beats not running, and every other part of the injection stays the same. A forced content realm
+- * (an XML document) keeps its own path, where the safety of the document decides.
++ * A content realm needs somewhere that can compile a code string: `chrome.userScripts`, or the
++ * isolated world the host installed (`lb-realm`), where the content script evaluates the code
++ * itself. Without either, a script that asked for one runs in the page realm instead: it loses the
++ * isolation, but running beats not running, and the rest of the injection stays the same. A forced
++ * content realm (an XML document) keeps its own path, where the safety of the document decides.
+  */
+ const isContentRealm = (val, force) => (
+-  force ? val !== PAGE : val === CONTENT && canInjectContentAPI
++  force ? val !== PAGE : val === CONTENT && (canInjectContentAPI || canInjectContentRealm)
+ );
+ 
+ /**
+@@ -64,6 +65,9 @@ const isContentRealm = (val, force) => (
+  * @param {VMInjection.Bag} bag
+  */
+ export function prepareXhrBlob({ [kResponseHeaders]: responseHeaders, frameId, tabId, url }, bag) {
++  // The blob is built before the document exists, so no content script has reported a host realm:
++  // this triage is the pessimistic one, and a `@inject-into content` script falls back to the page.
++  setContentRealm(false);
+   triageRealms(bag[INJECT][SCRIPTS], bag[FORCE_CONTENT], tabId, frameId, bag);
+   const blob = new Blob([JSON.stringify(bag[INJECT])]);
+   if (__.MV3) {
+@@ -291,8 +295,12 @@ export function triageRealms(scripts, forceContent, tabId, frameId, bag) {
+         const [, i, from, to] = metaStr;
+         metaStr[0] = scr[__CODE][i].slice(from, to);
+       }
+-      code = '';
+-      toContent.push([scr.id, scr.key.data]);
++      /* The host's isolated world is fed by the content script, so its code travels with the
++       * injection. `chrome.userScripts` hands the code over on its own instead — but only when it
++       * is the one running the script, which a host with a realm of its own does not need. */
++      const bgRunsCode = canInjectContentAPI && !canInjectContentRealm;
++      code = bgRunsCode ? '' : scr[__CODE];
++      if (bgRunsCode) toContent.push([scr.id, scr.key.data]);
+     } else {
+       // Asked for the content realm, which this build cannot compile: the page realm runs it.
+       if (scr[INJECT_INTO] === CONTENT) scr[INJECT_INTO] = PAGE;
+diff --git a/src/background/utils/preinject.js b/src/background/utils/preinject.js
+index c28a8fdc..ccbacfca 100644
+--- a/src/background/utils/preinject.js
++++ b/src/background/utils/preinject.js
+@@ -8,10 +8,13 @@ import { clearNotifications } from './notifications';
+ import { addMenuConfig, setMenus } from './page-menu-commands';
+ import { popupTabs } from './popup-tracker';
+ import {
+-  cache, clearFrameData, contentScriptsAPI, CSAPI_REG, downloadMode, getKey, injectContentRealm,
+-  isApplied, propsToClear, unregisterScript,
++  cache, clearFrameData, contentScriptsAPI, CSAPI_REG, downloadMode, getKey, getWrappedCode,
++  injectContentRealm, isApplied, propsToClear, unregisterScript,
+ } from './preinject-core';
+ import { prepare, prepareScripts, triageRealms } from './preinject-prepare';
++import {
++  canInjectContentAPI, setContentRealm,
++} from '@/common/browser-scripts-api';
+ import { reifyRequests } from './requests';
+ import { updateVisitedTime } from './script';
+ import { flushSession, skippedTabs } from './session-data';
+@@ -29,8 +32,16 @@ addOwnCommands({
+ });
+ 
+ addPublicCommands({
++  /**
++   * The wrapped code of a script for a host that evaluates it in a world of its own (`lb-realm`).
++   * The injection normally carries it; a fast path prepared before the document does not.
++   * @return {string[] | void}
++   */
++  GetWrappedCode({ id }) {
++    return getWrappedCode(id);
++  },
+   /** @return {Promise<VMInjection>} */
+-  async GetInjected({ url, [FORCE_CONTENT]: forceContent, done }, src) {
++  async GetInjected({ url, [FORCE_CONTENT]: forceContent, done, realm }, src) {
+     const { tab, [kFrameId]: frameId, [kTop]: isTop } = src;
+     const frameDoc = getFrameDocId(isTop, src[kDocumentId], frameId);
+     const tabId = tab.id;
+@@ -65,6 +76,9 @@ addPublicCommands({
+       startLoad(tabId, url, granted);
+     }
+     if (scripts) {
++      // The content script reports whether the host gave it an isolated world, so this triage runs
++      // with the truth for this document instead of guessing.
++      setContentRealm(realm);
+       triageRealms(scripts, bag[FORCE_CONTENT] || forceContent, tabId, frameId, bag);
+       recordScripts(tabId, frameId, scripts, { reset: true });
+       addValueOpener(scripts, tabId, frameDoc);
+@@ -90,6 +104,7 @@ addPublicCommands({
+     [FORCE_CONTENT]: forceContent,
+     [CONTENT]: items,
+     [MORE]: moreKey,
++    realm,
+     url,
+   }, src) {
+     if (!isApplied) return; // the user disabled injection right after page started loading
+@@ -104,6 +119,7 @@ addPublicCommands({
+       || { [SCRIPTS]: [] }; // scripts got removed or the url got blacklisted after GetInjected
+     const envCache = (env[PROMISE] ? await env[PROMISE] : env)[S_CACHE];
+     const scripts = prepareScripts(env);
++    setContentRealm(realm);
+     triageRealms(scripts, forceContent, tabId, frameId);
+     recordScripts(tabId, frameId, scripts);
+     addValueOpener(scripts, tabId, getFrameDocId(isTop, src[kDocumentId], frameId));
+diff --git a/src/common/browser-scripts-api.js b/src/common/browser-scripts-api.js
+index f3e935c7..f5ca90e9 100644
+--- a/src/common/browser-scripts-api.js
++++ b/src/common/browser-scripts-api.js
+@@ -24,6 +24,20 @@ export const userScriptsAPI = __.MV3 ? chrome.userScripts : null;
+ /** Whether a script's code can still be pushed into a page's content realm as a string. */
+ export const canInjectContentAPI = !__.MV3 || !!userScriptsAPI;
+ 
++/**
++ * Whether the host gave the document an isolated world of its own (`lb-realm`), where a content
++ * script's code string can be evaluated even though the extension's own world has a CSP.
++ *
++ * Only the content script can see that world, so it reports what it found with `GetInjected` and
++ * `InjectionFeedback`, and only the triage those two run is affected. This is deliberately apart
++ * from `canInjectContentAPI`: `registerScriptData` must keep asking the latter, where an early
++ * return is what stops it from calling `userScriptsAPI.register` when there is no such API.
++ */
++export let canInjectContentRealm = false;
++
++/** @param {boolean} val - what the reporting content script saw in its document */
++export const setContentRealm = val => (canInjectContentRealm = !!val);
++
+ /** The injector content script: `injected-web.js` sets up the realm bridge, `injected.js` starts
+  * injection and runs the content-realm part. Both run in the same isolated world, after which the
+  * page realm is set up from a script element. */
+diff --git a/src/injected/content/index.js b/src/injected/content/index.js
+index 70a847a6..224c8579 100644
+--- a/src/injected/content/index.js
++++ b/src/injected/content/index.js
+@@ -8,8 +8,13 @@ import { download } from './requests';
+ import './tabs';
+ import { sendCmd } from './util';
+ import { isEmpty, XHR_COOKIE_RE } from '../util';
++import { realmInit } from '../host-eval';
+ import { Run, finish } from './cmd-run';
+ 
++// The host's isolated world hands its token to the first `hello` only, and a page script that got
++// there first would be able to run code in it: this has to run before anything else in the document.
++const hasHostRealm = realmInit();
++
+ // Make sure to call obj::method() in code that may run after CONTENT userscripts
+ async function init() {
+   const isXml = document instanceof XMLDocument;
+@@ -25,6 +30,9 @@ async function init() {
+     // XML document's appearance breaks when script elements are added
+     [FORCE_CONTENT]: isXml,
+     done: !!(regData || xhrData),
++    // Whether this document has the host's isolated world: the background cannot see it, and only
++    // a `@inject-into content` script's triage depends on the answer.
++    realm: hasHostRealm,
+   }, {
+     retry: true,
+   });
+diff --git a/src/injected/content/inject.js b/src/injected/content/inject.js
+index 236f6c78..7a7f5589 100644
+--- a/src/injected/content/inject.js
++++ b/src/injected/content/inject.js
+@@ -1,5 +1,5 @@
+ import { bindEvents, CONSOLE_METHODS, fireBridgeEvent, META_STR } from '../util';
+-import { hostEval, hostEvalSupported } from '../host-eval';
++import { hostEval, hostEvalSupported, realmEval, realmSupported } from '../host-eval';
+ import * as bridge from './bridge';
+ import { Run } from './cmd-run';
+ import { elemByTag, makeElem, nextTask, onElement, sendCmd } from './util';
+@@ -15,6 +15,12 @@ let contLists, pageLists;
+ let pageInjectable;
+ /** @type {?Promise} the host-backed page realm setup, once it was started */
+ let pageSandbox;
++/** @type {?Promise} the host's isolated world, once it was asked for */
++let realmSandbox;
++/** Sends a message to the host's isolated world, once it answered */
++let realmPost;
++/** Buckets already handed to a realm, so a second call cannot inject the same scripts twice */
++const delivered = createNullObj();
+ let frameEventWnd;
+ /** @type {ShadowRoot} */
+ let injectedRoot;
+@@ -143,6 +149,45 @@ export function injectPageSandbox(data) {
    }
  }
  
@@ -1079,19 +1149,13 @@ index 3b6be35..7a7f558 100644
  /**
   * @param {VMInjection} data
   * @param {VMInjection.Info} info
-@@ -138,12 +206,25 @@ export async function injectScripts(data, info, isXml) {
-   bridge.setPathMaps(createNullObj());
-   if (isXml || data[FORCE_CONTENT]) {
-     pageInjectable = false;
-+  } else if (pageSandbox) {
-+    // Started earlier for `Expose`: scripts must not be triaged before the page realm answers.
-+    await pageSandbox;
-   } else if (data[PAGE] && pageInjectable == null) {
--    injectPageSandbox(data);
-+    // A host-backed page realm answers a task later, and nothing may be injected before it does.
-+    const handshake = injectPageSandbox(data);
-+    if (handshake) await handshake;
-+  }
+@@ -169,9 +214,17 @@ export async function injectScripts(data, info, isXml) {
+     const handshake = injectPageSandbox(data);
+     if (handshake) await handshake;
+   }
+-  const toContent = data[SCRIPTS]
+-    .filter(scr => triageScript(scr) === CONTENT)
+-    .map(scr => [scr.id, scr.key.data]);
 +  // A content-realm script runs in the host's isolated world when the document has one, and that
 +  // world has to exist before the first of them is triaged into it.
 +  const realmMode = data[SCRIPTS].length && realmSupported() && await injectRealmSandbox();
@@ -1102,14 +1166,11 @@ index 3b6be35..7a7f558 100644
 +    if (triageScript(scr) === CONTENT && !realmMode) {
 +      safePush(toContent, [scr.id, scr.key.data]);
 +    }
-   }
--  const toContent = data[SCRIPTS]
--    .filter(scr => triageScript(scr) === CONTENT)
--    .map(scr => [scr.id, scr.key.data]);
++  }
    const moreData = (more || toContent.length)
      && sendFeedback(toContent, more);
    const getReadyState = more && describeProperty(Document[PROTO], 'readyState').get;
-@@ -156,6 +237,13 @@ export async function injectScripts(data, info, isXml) {
+@@ -184,6 +237,13 @@ export async function injectScripts(data, info, isXml) {
    tardyQueue = createNullObj();
    // Using a callback to avoid a microtask tick when the root element exists or appears.
    await onElement('*', injectAll, 'start');
@@ -1123,16 +1184,7 @@ index 3b6be35..7a7f558 100644
    if (pageBodyScripts || contLists?.[BODY]) {
      await onElement(BODY, !wasInjectableFF || !pageBodyScripts ? injectAll : arg => {
        if (didPageLoseInjectability(toContent, pageBodyScripts)) {
-@@ -196,6 +284,8 @@ export async function injectScripts(data, info, isXml) {
- }
- 
- function didPageLoseInjectability(toContent, scripts) {
-+  // A host-backed page realm runs code regardless of the page's CSP, so it cannot be lost this way.
-+  if (hostEvalSupported()) return;
-   let res;
-   if (!toContent) { // self-invoked
-     pageInjectable = false;
-@@ -232,6 +322,8 @@ function sendFeedback(toContent, more) {
+@@ -262,6 +322,8 @@ function sendFeedback(toContent, more) {
      [FORCE_CONTENT]: !pageInjectable,
      [CONTENT]: toContent,
      [MORE]: more,
@@ -1141,7 +1193,7 @@ index 3b6be35..7a7f558 100644
      url: IS_FIREFOX && location.href,
    });
  }
-@@ -258,9 +350,15 @@ function triageScript(script) {
+@@ -288,12 +350,12 @@ function triageScript(script) {
    return realm;
  }
  
@@ -1149,16 +1201,15 @@ index 3b6be35..7a7f558 100644
 +function inject(item, iframeCb, toRealm) {
    const { code } = item;
    const isCodeArray = isObject(code);
+-  if (hostEvalSupported()) {
 +  if (toRealm || hostEvalSupported()) {
-+    // The promise matters for `@unwrap`, whose `Run` must not happen before the code is there.
+     // The promise matters for `@unwrap`, whose `Run` must not happen before the code is there.
+-    return hostEval(isCodeArray ? code.join('') : code)
 +    return (toRealm ? realmEval : hostEval)(isCodeArray ? code.join('') : code)
-+      .then(error => { if (error) log(ERROR, [item.displayName], error); })
-+      .then(iframeCb);
-+  }
-   const script = makeElem('script', !isCodeArray && code);
-   // Firefox ignores sourceURL comment when a syntax error occurs so we'll print the name manually
-   const onError = IS_FIREFOX && !iframeCb && (e => {
-@@ -326,6 +424,11 @@ function injectAll(runAt) {
+       .then(error => { if (error) log(ERROR, [item.displayName], error); })
+       .then(iframeCb);
+   }
+@@ -362,6 +424,11 @@ function injectAll(runAt) {
    }
    let res;
    for (let inPage = 1; inPage >= 0; inPage--) {
@@ -1170,17 +1221,7 @@ index 3b6be35..7a7f558 100644
      const realm = inPage ? PAGE : CONTENT;
      const lists = inPage ? pageLists : contLists;
      const items = lists?.[runAt];
-@@ -353,15 +456,71 @@ async function injectPageList(runAt) {
-       tardyQueueCheck([scr]);
-       // Exposing window.vmXXX setter just before running the script to avoid interception
-       if (!scr.meta.unwrap) bridge.post('Plant', scr.key);
--      inject(scr);
-+      // A host-backed page realm answers a task later, so the code is only there afterwards:
-+      // `@unwrap` must not tell the page to run a script it has not received yet.
-+      await inject(scr);
-       scr.code = '';
-       if (scr.meta.unwrap) Run(scr.id);
-     }
+@@ -398,8 +465,62 @@ async function injectPageList(runAt) {
    }
  }
  
@@ -1245,77 +1286,25 @@ index 3b6be35..7a7f558 100644
    bridge.setPost((cmd, params, realm, node) => {
      (realm === CONTENT ? invokeContent : postViaBridge)(cmd, params, undefined, node);
 diff --git a/src/injected/host-eval.js b/src/injected/host-eval.js
-new file mode 100644
-index 0000000..b0d1488
---- /dev/null
+index e71d50b0..b0d1488e 100644
+--- a/src/injected/host-eval.js
 +++ b/src/injected/host-eval.js
-@@ -0,0 +1,148 @@
-+/**
-+ * The protocol for running page-realm code through the browser host.
-+ *
-+ * Chrome 128+ wraps a content script's isolated world in its own CSP (`script-src 'self'
-+ * 'wasm-unsafe-eval' 'inline-speculation-rules'`), so an extension there can neither `eval` nor
-+ * insert an inline <script>, which is the only way a userscript code string becomes a running
-+ * script. A host that cannot offer `chrome.userScripts` (WebView2 has no switch for it) instead
-+ * installs a small bridge into the page before any page script (see LiteBrowser's page_bridge.js);
-+ * that bridge relays a request to the host, and the host evaluates the code there, where no CSP
-+ * applies. The dispatches below are DOM events, so both halves of the extension can use them from
-+ * either world, and a ping is answered before `dispatch` returns.
+@@ -9,6 +9,11 @@
+  * that bridge relays a request to the host, and the host evaluates the code there, where no CSP
+  * applies. The dispatches below are DOM events, so both halves of the extension can use them from
+  * either world, and a ping is answered before `dispatch` returns.
 + *
 + * The same trick serves a second transport: the host can create an isolated world of its own
 + * (`lb-realm` in LiteBrowser) and keep the code there, out of the page's hands. That world refuses
 + * code without a token it issues at `document_start`, since nothing in a DOM event says which world
 + * sent it — see `realmInit` below.
-+ */
-+
-+const PING = 'lb-host-eval-ping';
-+const PONG = 'lb-host-eval-pong';
-+const REQUEST = 'lb-host-eval';
-+const RESPONSE = 'lb-host-eval-done';
-+
-+/** @type {?boolean} */
-+let ok;
-+
-+/** Whether this browser host evaluates page-realm code for the extension. */
-+export function hostEvalSupported() {
-+  if (ok == null) {
-+    ok = false;
-+    const onPong = () => { ok = true; };
-+    window::on(PONG, onPong, true);
-+    window::fire(new SafeCustomEvent(PING));
-+    window::off(PONG, onPong, true);
-+  }
-+  return ok;
-+}
-+
-+/**
-+ * Runs `code` in the page realm through the host.
-+ *
-+ * The host answers out of band, so this settles a task later than the call: anything the code does
-+ * to the document has happened by then. It resolves with the error text when the code could not
-+ * run, or null.
-+ * @return {Promise<?string>}
-+ */
-+export function hostEval(code) {
-+  const token = safeGetUniqId();
-+  return new Promise(resolve => {
-+    const timer = setTimeout(() => done('the host did not answer'), 5000);
-+    const done = error => {
-+      clearTimeout(timer);
-+      window::off(RESPONSE, onDone, true);
-+      resolve(error);
-+    };
-+    const onDone = evt => {
-+      const detail = evt::getDetail();
-+      if (detail && detail.token === token) done(detail.error);
-+    };
-+    window::on(RESPONSE, onDone, true);
-+    window::fire(new SafeCustomEvent(REQUEST, {
-+      __proto__: null,
-+      detail: { __proto__: null, token, code },
-+    }));
-+  });
-+}
+  */
+ 
+ const PING = 'lb-host-eval-ping';
+@@ -59,3 +64,85 @@ export function hostEval(code) {
+     }));
+   });
+ }
 +
 +// The host's own isolated world, when it has one: a script that asked for `@inject-into content`
 +// runs there instead of in the page. The world's side of this protocol is LiteBrowser's
@@ -1398,30 +1387,11 @@ index 0000000..b0d1488
 +    }));
 +  });
 +}
-diff --git a/src/injected/safe-globals.js b/src/injected/safe-globals.js
-index 6605d95..261815c 100644
---- a/src/injected/safe-globals.js
-+++ b/src/injected/safe-globals.js
-@@ -49,7 +49,7 @@ export const promiseResolve = async val => val;
- export const safeGetUniqId = (prefix = '') => prefix + (
-   U8_toBase64 // minimum_chrome_version>=140, strict_min_version>=133
-   ? getRandomValues(new SafeUint8Array(12))::U8_toBase64()
--  : safeBtoa(safeApply(stringFromCharCode, null, getRandomValues(new SafeUint8Array(12))))
-+  : safeBtoa(safeApply(stringFromCharCode, null, getRandomValues(new SafeUint8Array(16))))
- );
- 
- /** args is [tags?, ...rest] */
 diff --git a/src/injected/web/index.js b/src/injected/web/index.js
-index 3692971..2d98a66 100644
+index 69c5966b..2d98a667 100644
 --- a/src/injected/web/index.js
 +++ b/src/injected/web/index.js
-@@ -1,4 +1,5 @@
- import * as bridge from './bridge';
-+import { hostEvalSupported } from '../host-eval';
- import { GM_API_CTX } from './gm-api';
- import { makeGmApiWrapper } from './gm-api-wrapper';
- import './gm-values';
-@@ -11,6 +12,13 @@ import { safeConcat } from './util';
+@@ -12,6 +12,13 @@ import { safeConcat } from './util';
  
  // Make sure to call safe::methods() in code that may run after userscripts
  
@@ -1435,7 +1405,7 @@ index 3692971..2d98a66 100644
  const toRun = createNullObj();
  const gmis = createNullObj();
  const grantlessUsage = createNullObj();
-@@ -41,6 +49,19 @@ VMInitInjection = (invokeHost, console) => {
+@@ -42,6 +49,19 @@ VMInitInjection = (invokeHost, console) => {
          reportLog(this, args);
        };
      }
@@ -1455,104 +1425,1376 @@ index 3692971..2d98a66 100644
    } else {
      bridge.setMode(CONTENT);
      bridge.setPost((cmd, data, node) => invokeHost({ cmd, data, node }, CONTENT));
-@@ -81,7 +102,10 @@ bridge.addHandlers({
-   async Plant({ data: dataKey, win: winKey }) {
-     setOwnProp(window, winKey, onCodeSet, true, 'set');
-     /* Cleaning up for a script that didn't compile at all due to a syntax error.
--     * Note that winKey can be intercepted via MutationEvent in this case. */
-+     * Note that winKey can be intercepted via MutationEvent in this case.
-+     * A host that evaluates page code answers a task later than this call, so the setter has to
-+     * outlive the cleanup: the code removes it in `onCodeSet` once it arrives. */
-+    if (hostEvalSupported()) return;
-     await 0;
-     delete toRun[dataKey];
-     delete window[winKey];
-@@ -153,5 +177,12 @@ function onCodeSet(fn) {
-     el::remove();
+From 0c37bc0c37dcf600d40048148cc0bc39475f0c62 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Wed, 2 Dec 2026 01:41:24 +0300
+Subject: [PATCH] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8=D0=BD?=
+ =?UTF-8?q?=D0=B0=D1=82=D1=8C=20=D0=BF=D0=BE=D0=B4=D0=BA=D0=BB=D1=8E=D1=87?=
+ =?UTF-8?q?=D0=B5=D0=BD=D0=B8=D0=B5=20MCP=20=D1=87=D0=B5=D1=80=D0=B5=D0=B7?=
+ =?UTF-8?q?=20=D1=81=D0=BE=D0=B1=D1=81=D1=82=D0=B2=D0=B5=D0=BD=D0=BD=D0=BE?=
+ =?UTF-8?q?=D0=B5=20=D1=85=D1=80=D0=B0=D0=BD=D0=B8=D0=BB=D0=B8=D1=89=D0=B5?=
+ =?UTF-8?q?=20=D1=80=D0=B0=D1=81=D1=88=D0=B8=D1=80=D0=B5=D0=BD=D0=B8=D1=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Одобренное соединение писалось в общий VMStorageArea, а читалось и стиралось через
+chrome.storage.local, поэтому тест с моком хранилища падал на storage.base. Теперь все
+три операции идут через одно API и общий помощник rememberConnection, а мок chrome
+научился remove(). Заодно сняты две ошибки lint, из-за которых не проходил pre-push:
+лишний импорт canInjectContentAPI в preinject.js и getReadyState, объявленный не в той
+области видимости в inject.js.
+---
+ src/background/utils/mcp.js       |  2 +-
+ src/background/utils/preinject.js |  4 +---
+ src/injected/content/inject.js    |  7 ++++---
+ test/background/mcp-tools.test.js | 16 +++++++++++++++-
+ test/mock/polyfill.js             |  3 +++
+ 5 files changed, 24 insertions(+), 8 deletions(-)
+
+diff --git a/src/background/utils/mcp.js b/src/background/utils/mcp.js
+index c9afa62f..4fcb853c 100644
+--- a/src/background/utils/mcp.js
++++ b/src/background/utils/mcp.js
+@@ -184,7 +184,7 @@ function connect({ port, token }) {
+   client?.close();
+   current = { port };
+   // Remembered before the attempt: a bridge that is briefly down should still be retried later.
+-  storage.base.setOne(S_MCP, { port, token });
++  rememberConnection({ port, token });
+   client = createClient({
+     host: HOST,
+     port,
+diff --git a/src/background/utils/preinject.js b/src/background/utils/preinject.js
+index ccbacfca..49cba22c 100644
+--- a/src/background/utils/preinject.js
++++ b/src/background/utils/preinject.js
+@@ -12,9 +12,7 @@ import {
+   injectContentRealm, isApplied, propsToClear, unregisterScript,
+ } from './preinject-core';
+ import { prepare, prepareScripts, triageRealms } from './preinject-prepare';
+-import {
+-  canInjectContentAPI, setContentRealm,
+-} from '@/common/browser-scripts-api';
++import { setContentRealm } from '@/common/browser-scripts-api';
+ import { reifyRequests } from './requests';
+ import { updateVisitedTime } from './script';
+ import { flushSession, skippedTabs } from './session-data';
+diff --git a/src/injected/content/inject.js b/src/injected/content/inject.js
+index 7a7f5589..7488c9af 100644
+--- a/src/injected/content/inject.js
++++ b/src/injected/content/inject.js
+@@ -28,6 +28,8 @@ let invokeContent;
+ let nonce;
+ let getAttribute;
+ let querySelector;
++/** The document's own `readyState`, read through the prototype so a page script cannot fake it */
++const getReadyState = () => describeProperty(Document[PROTO], 'readyState').get.call(document);
+ 
+ // https://bugzil.la/1408996
+ let VMInitInjection = window[__.INIT_FUNC_NAME];
+@@ -227,7 +229,6 @@ export async function injectScripts(data, info, isXml) {
    }
-   bridge.post('Run', item.id);
--  wrapper::fn(gm, logging.error);
-+  /* The code is run by the host out of band when `chrome.userScripts` is missing, so an exception
-+   * thrown by a userscript would otherwise vanish: nothing around this call catches it and the
-+   * host only reports its own failures. */
+   const moreData = (more || toContent.length)
+     && sendFeedback(toContent, more);
+-  const getReadyState = more && describeProperty(Document[PROTO], 'readyState').get;
+   const wasInjectableFF = IS_FIREFOX && !nonce && pageInjectable;
+   const pageBodyScripts = pageLists?.[BODY];
+   if (wasInjectableFF) {
+@@ -262,7 +263,7 @@ export async function injectScripts(data, info, isXml) {
+   }
+   if (more && (data = await moreData)) {
+     assign(bridge.cache, data[CACHE]);
+-    if (document::getReadyState() === 'loading') {
++    if (getReadyState() === 'loading') {
+       await new SafePromise(resolve => {
+         /* Since most sites listen to DOMContentLoaded on `document`, we let them run first
+          * by listening on `window` which follows `document` when the event bubbles up. */
+@@ -510,7 +511,7 @@ async function realmList(runAt) {
+ 
+ /** The `document-end` and `document-idle` buckets, at the moments a browser would run them. */
+ async function realmLater() {
+-  if (document::getReadyState() === 'loading') {
++  if (getReadyState() === 'loading') {
+     await new SafePromise(resolve => on('DOMContentLoaded', resolve, { once: true }));
+   }
+   await realmAll('end');
+diff --git a/test/background/mcp-tools.test.js b/test/background/mcp-tools.test.js
+index 78c36599..2f2417e3 100644
+--- a/test/background/mcp-tools.test.js
++++ b/test/background/mcp-tools.test.js
+@@ -32,7 +32,6 @@ jest.mock('@/background/utils/tabs', () => ({
+   getTabUrl: tab => tab.url,
+ }));
+ jest.mock('@/background/utils/script', () => ({}));
+-jest.mock('@/background/utils/storage', () => ({}));
+ jest.mock('@/background/utils/tester', () => ({}));
+ 
+ let tools;
+@@ -176,3 +175,18 @@ test('scripts_write leaves reloading tabs to tab_reload', async () => {
+   expect(await tools.scripts_write({ code: '// ==UserScript==' })).toMatchObject({ created: true });
+   expect(parseScript.mock.calls[0][0]).not.toHaveProperty('reloadTab');
+ });
++
++test('an approved connection is remembered on the extension disk and forgotten on disconnect', async () => {
++  const set = jest.spyOn(chrome.storage.local, 'set');
++  const remove = jest.spyOn(chrome.storage.local, 'remove');
 +  try {
-+    wrapper::fn(gm, logging.error);
-+  } catch (e) {
-+    logging.error(e);
++    expect(requestMcpConnection('https://example.com/?port=4321&token=saved')).toBe(true);
++    commands.McpApprove();
++    expect(set).toHaveBeenCalledWith({ mcp: { port: 4321, token: 'saved' } });
++    commands.McpDisconnect();
++    expect(remove).toHaveBeenCalledWith('mcp');
++  } finally {
++    set.mockRestore();
++    remove.mockRestore();
 +  }
- }
-diff --git a/src/options/views/tab-about.vue b/src/options/views/tab-about.vue
-index e248717..402292a 100644
---- a/src/options/views/tab-about.vue
-+++ b/src/options/views/tab-about.vue
-@@ -22,7 +22,6 @@
++});
+diff --git a/test/mock/polyfill.js b/test/mock/polyfill.js
+index b07c47a5..44e3743f 100644
+--- a/test/mock/polyfill.js
++++ b/test/mock/polyfill.js
+@@ -8,6 +8,9 @@ global.browser = {
+       set() {
+         return Promise.resolve();
+       },
++      remove() {
++        return Promise.resolve();
++      },
+     },
+   },
+   extension: {
+From c1aafe2e9ccb8b7f6ade6f179d2b591b97f32b4c Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Wed, 2 Dec 2026 11:25:00 +0300
+Subject: [PATCH] =?UTF-8?q?=D0=A0=D0=B5=D0=B3=D0=B8=D1=81=D1=82=D1=80?=
+ =?UTF-8?q?=D0=B8=D1=80=D0=BE=D0=B2=D0=B0=D1=82=D1=8C=20=D0=B8=D0=BD=D0=B6?=
+ =?UTF-8?q?=D0=B5=D0=BA=D1=82=D0=BE=D1=80=20=D0=B2=20=D1=84=D0=BE=D1=80?=
+ =?UTF-8?q?=D0=BC=D0=B5,=20=D0=BA=D0=BE=D1=82=D0=BE=D1=80=D1=83=D1=8E=20?=
+ =?UTF-8?q?=D0=B6=D0=B4=D1=91=D1=82=20=D0=BA=D0=B0=D0=B6=D0=B4=D1=8B=D0=B9?=
+ =?UTF-8?q?=20API?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/common/browser-scripts-api.js       | 108 ++++++++++++++++-----
+ test/common/browser-scripts-api.test.js | 122 ++++++++++++++++++++++++
+ 2 files changed, 208 insertions(+), 22 deletions(-)
+ create mode 100644 test/common/browser-scripts-api.test.js
+
+diff --git a/src/common/browser-scripts-api.js b/src/common/browser-scripts-api.js
+index f5ca90e9..ee726669 100644
+--- a/src/common/browser-scripts-api.js
++++ b/src/common/browser-scripts-api.js
+@@ -21,8 +21,15 @@ export const extensionDetailsUrl = !__.MV3 ? ''
+  * paths stay behind `userScripts`.
+  */
+ export const userScriptsAPI = __.MV3 ? chrome.userScripts : null;
+-/** Whether a script's code can still be pushed into a page's content realm as a string. */
+-export const canInjectContentAPI = !__.MV3 || !!userScriptsAPI;
++/**
++ * Whether a script's code can still be pushed into a document's content realm as a string.
++ *
++ * The object is there as soon as the manifest asks for `userScripts`, but every call throws until
++ * the user turns on "Allow User Scripts", so `!!userScriptsAPI` answers the wrong question. This
++ * starts out `false` on MV3 (MV2 has `tabs.executeScript` and needs no such API) and is only turned
++ * on once {@link probeUserScripts} has seen the API answer.
++ */
++export let canInjectContentAPI = !__.MV3;
  
- <script setup>
- import { i18n } from '@/common';
--import browser from '@/common/browser';
- import { VM_HOME } from '@/common/consts';
- import { EXTERNAL_LINK_PROPS } from '@/common/ui';
- import VmVersion from '@/common/ui/vm-version.vue';
-diff --git a/src/popup/index.js b/src/popup/index.js
-index f3ea988..d64690e 100644
---- a/src/popup/index.js
-+++ b/src/popup/index.js
-@@ -1,5 +1,4 @@
- import { getScriptName, i18n, sendCmdDirectly } from '@/common';
--import browser from '@/common/browser';
- import handlers from '@/common/handlers';
- import { loadCommandIcon, loadScriptIcon } from '@/common/load-script-icon';
- import { render } from '@/common/ui';
-@@ -160,7 +159,7 @@ async function initialize() {
-     reason = 'scripts-skipped';
-   } else if (reason === IS_APPLIED) {
-     reason = 'scripts-disabled';
--  } else { // custom reason
-+  } else { // blacklisted
-     data[reason] = reason2;
+ /**
+  * Whether the host gave the document an isolated world of its own (`lb-realm`), where a content
+@@ -41,15 +48,23 @@ export const setContentRealm = val => (canInjectContentRealm = !!val);
+ /** The injector content script: `injected-web.js` sets up the realm bridge, `injected.js` starts
+  * injection and runs the content-realm part. Both run in the same isolated world, after which the
+  * page realm is set up from a script element. */
+-const INJECTOR = {
++const INJECTOR_FILES = {
+   id: INJECTED_API_ID,
+   runAt: 'document_start',
+   allFrames: true,
+   matches: ['<all_urls>'],
+-  // `scripting.registerContentScripts` takes plain file paths; the `{ file }` objects belong to
+-  // `userScripts.register`, and handing them to the former is rejected outright.
++  // `scripting.registerContentScripts` takes plain file paths.
+   js: ['injected-web.js', 'injected.js'],
+ };
++/**
++ * The same injector for `chrome.userScripts.register`, which takes `{ file }` objects instead of the
++ * plain paths `chrome.scripting` wants. Each API rejects the other's shape outright, so the two
++ * configurations cannot be one object.
++ */
++const INJECTOR_USER_SCRIPTS = {
++  ...INJECTOR_FILES,
++  js: INJECTOR_FILES.js.map(file => ({ file })),
++};
+ /** The CSP used for the user script world in Chrome, which needs `unsafe-eval` to run code. */
+ const INJECTED_WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval';"
+   + "style-src * 'unsafe-inline' data: blob:";
+@@ -99,7 +114,9 @@ export const executeScript = !__.MV3
+     [RUN_AT]: runAt,
+   }))[0]
+   : async (tabId, code, runAt, frameId) => {
+-    if (userScriptsAPI) {
++    // The API object is not proof that a code string can be compiled: ask the probe, which is one
++    // cached call for the worker's whole life.
++    if (await probeUserScripts()) {
+       return (await userScriptsAPI.execute({
+         js: [{ code }],
+         injectImmediately: runAt === 'document_start' || !!runAt,
+@@ -116,6 +133,42 @@ export const executeScript = !__.MV3
+     return injected?.result;
+   };
+ 
++/**
++ * Whether `chrome.userScripts` really works, not merely whether the object is defined.
++ *
++ * `getScripts` is the cheapest call that fails on exactly the state the user controls ("Allow User
++ * Scripts"), so an answered call is the only proof that a code string can be registered and run.
++ * One cached answer serves the worker's whole life; only an install asks again.
++ * @return {Promise<boolean>}
++ */
++let userScriptsProbe;
++const probeUserScripts = () => {
++  if (!userScriptsProbe) {
++    userScriptsProbe = (async () => {
++      if (!__.MV3) return false;
++      const api = userScriptsAPI;
++      if (!api?.getScripts) return false;
++      let works = false;
++      try {
++        await api.getScripts({ ids: [INJECTED_API_ID] });
++        works = true;
++      } catch (err) {
++        console.warn('chrome.userScripts is present but not usable:', err?.message || err);
++      }
++      canInjectContentAPI = works;
++      return works;
++    })();
++  }
++  return userScriptsProbe;
++};
++
++/** What to tell the user when the toggle is the only thing left that can make injection work. */
++const userScriptsHint = () => (
++  +navigator.userAgent.match(/chrom\D+(\d{3,})/i)?.[1] >= 138
++    ? i18n('userScriptsPermissionNote')
++    : i18n('userScriptsPermissionNoteOld')
++);
++
+ /**
+  * Registers the injector, which every page needs before a script can be injected.
+  * Nothing to do for MV2: its content scripts are declared in the manifest.
+@@ -123,27 +176,36 @@ export const executeScript = !__.MV3
+  */
+ export const registerInjector = async (isInstall) => {
+   if (!__.MV3) return;
++  // An install can follow the user turning the toggle on, so that answer is the one worth re-asking.
++  if (isInstall) userScriptsProbe = null;
++  const userScriptsWorks = await probeUserScripts();
++  let userScriptsError;
++  if (userScriptsWorks) {
++    try {
++      await registerInjectorInUserScripts(isInstall);
++      return;
++    } catch (err) {
++      // The API answered the probe and then refused the injector: the other path is still worth a try.
++      userScriptsError = err;
++    }
++  }
+   try {
+-    if (userScriptsAPI) await registerInjectorInUserScripts(isInstall);
+-    else await registerInjectorInScripting(isInstall);
++    await registerInjectorInScripting(isInstall);
+   } catch (err) {
+-    if (!userScriptsAPI && !/userScripts/.test(err.message)) {
+-      // A real failure of the scripting path: worth seeing as it is.
+-      if (isInstall) console.error(err);
+-      return err;
++    // Each path reports its own failure: a `chrome.scripting` error must not be dressed up as the
++    // toggle hint, which would send the user looking for a setting that has nothing to do with it.
++    if (isInstall) console.error(userScriptsError, err);
++    if (!chrome.scripting?.registerContentScripts) {
++      // Nothing else can inject anything, so the toggle is the one thing the user can fix.
++      return userScriptsHint();
+     }
+-    // eslint-disable-next-line no-ex-assign
+-    err = +navigator.userAgent.match(/chrom\D+(\d{3,})/i)?.[1] >= 138
+-      ? i18n('userScriptsPermissionNote')
+-      : i18n('userScriptsPermissionNoteOld');
+-    if (isInstall) console.error(err);
+     return err;
    }
-   Object.assign(store, data, {
-diff --git a/src/popup/views/app.vue b/src/popup/views/app.vue
-index 3b78dea..68188b8 100644
---- a/src/popup/views/app.vue
-+++ b/src/popup/views/app.vue
-@@ -224,8 +224,7 @@
+ };
  
- <script setup>
- import { computed, nextTick, onMounted, reactive, ref } from 'vue';
--import browser from '@/common/browser';
--import { kSortExec, kDiscard, VM_DOCS_INJECT_INTO, VM_DOCS_MATCHING } from '@/common/consts';
-+import { kSortExec, VM_DOCS_INJECT_INTO, VM_DOCS_MATCHING } from '@/common/consts';
- import options from '@/common/options';
- import optionsDefaults, {
-   kFiltersPopup, kPopupWidth, kUpdateEnabledScriptsOnly,
-@@ -308,10 +307,8 @@ Object.assign(handlers, {
- function compareByCoord({ rect: a }, { rect: b }) {
-   return a.top - b.top || a.left - b.left;
+ async function registerInjectorInUserScripts(isInstall) {
+   const api = userScriptsAPI;
+-  if (!api) throw new Error(i18n('userScriptsPermissionNote'));
++  if (!api) throw new Error('chrome.userScripts is not available');
+   if (isInstall
+     || !(await api.getScripts({ ids: [INJECTED_API_ID] }))[0]?.js[0].file
+   ) await Promise.all([
+@@ -151,7 +213,7 @@ async function registerInjectorInUserScripts(isInstall) {
+       csp: INJECTED_WORLD_CSP,
+       messaging: true,
+     }),
+-    api.unregister().then(() => api.register([INJECTOR])),
++    api.unregister().then(() => api.register([INJECTOR_USER_SCRIPTS])),
+   ]);
  }
--async function reloadTab() {
--  const discard = store[kDiscard] && kDiscard;
--  await browser.tabs[discard || 'reload'](store.tab.id);
--  if (discard) location.reload();
-+function reloadTab() {
-+  return browser.tabs.reload(store.tab.id);
+ 
+@@ -162,11 +224,13 @@ async function registerInjectorInUserScripts(isInstall) {
+  */
+ async function registerInjectorInScripting(isInstall) {
+   const api = chrome.scripting;
+-  if (!api?.registerContentScripts) throw new Error(i18n('userScriptsPermissionNote'));
+-  const [registered] = await api.getRegisteredContentScripts({ ids: [INJECTOR.id] });
++  if (!api?.registerContentScripts) {
++    throw new Error('chrome.scripting.registerContentScripts is not available');
++  }
++  const [registered] = await api.getRegisteredContentScripts({ ids: [INJECTOR_FILES.id] });
+   if (registered) return;
+   try {
+-    await api.registerContentScripts([{ ...INJECTOR, persistAcrossSessions: true }]);
++    await api.registerContentScripts([{ ...INJECTOR_FILES, persistAcrossSessions: true }]);
+   } catch (err) {
+     // A service worker can start twice in a row, and the loser of that race is harmless.
+     if (isInstall || !/Duplicate script ID/.test(err.message)) throw err;
+diff --git a/test/common/browser-scripts-api.test.js b/test/common/browser-scripts-api.test.js
+new file mode 100644
+index 00000000..5a26b23e
+--- /dev/null
++++ b/test/common/browser-scripts-api.test.js
+@@ -0,0 +1,122 @@
++/**
++ * The injector goes through one of two APIs and each wants its own shape of `js`: `chrome.scripting`
++ * takes plain file paths, `chrome.userScripts` takes `{ file }` objects. A browser can also define
++ * `chrome.userScripts` and still refuse every call, which is the state "Allow User Scripts" controls,
++ * so the object being there proves nothing.
++ */
++jest.mock('@/common/util', () => ({ i18n: key => key }));
++
++const INJECTED_API_ID = '1001';
++const FILES = ['injected-web.js', 'injected.js'];
++
++function makeUserScripts({ registered = false, broken = false } = {}) {
++  return {
++    configureWorld: jest.fn(async () => {}),
++    execute: jest.fn(async () => [{ result: 'ran' }]),
++    getScripts: jest.fn(async () => {
++      if (broken) throw new Error('userScripts is not available in this context');
++      return registered ? [{ id: INJECTED_API_ID, js: [{ file: FILES[0] }] }] : [];
++    }),
++    register: jest.fn(async () => {}),
++    unregister: jest.fn(async () => {}),
++  };
++}
++
++function makeScripting({ registered = false, fail } = {}) {
++  return {
++    getRegisteredContentScripts: jest.fn(
++      async () => (registered ? [{ id: INJECTED_API_ID }] : []),
++    ),
++    registerContentScripts: jest.fn(async () => {
++      if (fail) throw new Error(fail);
++    }),
++  };
++}
++
++/**
++ * Loads a fresh copy of the module: it reads `__.MV3` and `chrome.*` while it is evaluated, so a
++ * cached copy would keep the previous test's browser.
++ * @param {{userScripts?: object, scripting?: object}} apis
++ */
++function loadApi({ userScripts, scripting }) {
++  global.__ = { ...global.__, MV3: true };
++  global.chrome = {
++    ...global.chrome,
++    runtime: { ...global.chrome.runtime, id: 'test' },
++    scripting,
++    userScripts,
++  };
++  let api;
++  jest.isolateModules(() => {
++    api = require('@/common/browser-scripts-api');
++  });
++  return api;
++}
++
++beforeEach(() => {
++  jest.spyOn(console, 'warn').mockImplementation(() => {});
++});
++
++afterEach(() => {
++  jest.restoreAllMocks();
++});
++
++describe('injector registration', () => {
++  test('registers through chrome.userScripts with { file } objects when it answers', async () => {
++    const userScripts = makeUserScripts();
++    const scripting = makeScripting();
++    const api = loadApi({ userScripts, scripting });
++    expect(api.canInjectContentAPI).toBe(false);
++    await api.registerInjector();
++    expect(userScripts.configureWorld).toHaveBeenCalledTimes(1);
++    expect(userScripts.register).toHaveBeenCalledWith([expect.objectContaining({
++      id: INJECTED_API_ID,
++      js: FILES.map(file => ({ file })),
++    })]);
++    expect(scripting.registerContentScripts).not.toHaveBeenCalled();
++    // Only an API that answered may claim a code string can be compiled.
++    expect(api.canInjectContentAPI).toBe(true);
++  });
++
++  test('falls back to chrome.scripting with plain paths when every userScripts call throws', async () => {
++    const userScripts = makeUserScripts({ broken: true });
++    const scripting = makeScripting();
++    const api = loadApi({ userScripts, scripting });
++    await expect(api.registerInjector()).resolves.toBeUndefined();
++    expect(scripting.registerContentScripts).toHaveBeenCalledWith([expect.objectContaining({
++      id: INJECTED_API_ID,
++      js: FILES,
++      persistAcrossSessions: true,
++    })]);
++    expect(userScripts.register).not.toHaveBeenCalled();
++    expect(api.canInjectContentAPI).toBe(false);
++  });
++
++  test('uses chrome.scripting silently when chrome.userScripts is missing altogether', async () => {
++    const scripting = makeScripting();
++    const api = loadApi({ scripting });
++    await expect(api.registerInjector()).resolves.toBeUndefined();
++    expect(scripting.registerContentScripts).toHaveBeenCalledTimes(1);
++  });
++
++  test('does not register a second time when the injector is already there', async () => {
++    const scripting = makeScripting({ registered: true });
++    const api = loadApi({ scripting });
++    await api.registerInjector();
++    expect(scripting.registerContentScripts).not.toHaveBeenCalled();
++  });
++
++  test('reports the toggle note only when neither path can inject anything', async () => {
++    const api = loadApi({ userScripts: makeUserScripts({ broken: true }) });
++    // The mocked `i18n` answers with the key, and jsdom's user agent is not a recent Chrome.
++    await expect(api.registerInjector()).resolves.toBe('userScriptsPermissionNoteOld');
++  });
++
++  test('reports a real scripting failure as itself instead of the toggle note', async () => {
++    const scripting = makeScripting({ fail: 'No permission for hosts' });
++    const api = loadApi({ scripting });
++    const err = await api.registerInjector();
++    expect(err).toBeInstanceOf(Error);
++    expect(err.message).toBe('No permission for hosts');
++  });
++});
+From 37b66e074f4afb21f8f99b3fbf9fd5140abf1491 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Wed, 2 Dec 2026 12:45:32 +0300
+Subject: [PATCH] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0=D0=B2?=
+ =?UTF-8?q?=D0=B0=D1=82=D1=8C=20=D1=82=D0=BE=D0=BA=D0=B5=D0=BD=20=D0=BC?=
+ =?UTF-8?q?=D0=B8=D1=80=D0=B0=20=D0=BB=D0=B8=D1=81=D1=82=D0=B5=D0=BD=D0=B5?=
+ =?UTF-8?q?=D1=80=D0=B0=D0=BC=20=D1=81=D1=82=D1=80=D0=B0=D0=BD=D0=B8=D1=86?=
+ =?UTF-8?q?=D1=8B?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/injected/host-eval.js | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/injected/host-eval.js b/src/injected/host-eval.js
+index b0d1488e..9d58c76f 100644
+--- a/src/injected/host-eval.js
++++ b/src/injected/host-eval.js
+@@ -141,7 +141,10 @@ export function realmEval(code) {
+     window::on(REALM_DENIED, onDenied, true);
+     window::fire(new SafeCustomEvent(REALM_REQUEST, {
+       __proto__: null,
+-      // `auth` is the token of this document; without it the world does not run anything.
++      // `auth` is the token of this document; without it the world does not run anything. It never
++      // reaches a page script: the world's own listener is installed before the document has any
++      // script of its own and seals the event (`stopImmediatePropagation`), so listeners that the
++      // page adds later — at any `@run-at` — do not run for it.
+       detail: { __proto__: null, token, code, auth: realmToken },
+     }));
+   });
+From 569b7080362c64f1fb3ddf4dda673ee5d0c74f87 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Wed, 2 Dec 2026 12:58:10 +0300
+Subject: [PATCH] =?UTF-8?q?=D0=A0=D0=B5=D1=88=D0=B0=D1=82=D1=8C=20=D1=80?=
+ =?UTF-8?q?=D0=B5=D0=B6=D0=B8=D0=BC=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82?=
+ =?UTF-8?q?=D0=B0=20=D0=B7=D0=B0=D0=BD=D0=BE=D0=B2=D0=BE=20=D0=B4=D0=BB?=
+ =?UTF-8?q?=D1=8F=20=D0=BA=D0=B0=D0=B6=D0=B4=D0=BE=D0=B3=D0=BE=20=D0=B4?=
+ =?UTF-8?q?=D0=BE=D0=BA=D1=83=D0=BC=D0=B5=D0=BD=D1=82=D0=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/background/utils/preinject-prepare.js | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/background/utils/preinject-prepare.js b/src/background/utils/preinject-prepare.js
+index 2223af54..76928069 100644
+--- a/src/background/utils/preinject-prepare.js
++++ b/src/background/utils/preinject-prepare.js
+@@ -152,8 +152,13 @@ export function prepareScripts(env) {
+       id = script.props.id;
+       key = S_SCRIPT_PRE + id;
+       script = cache.get(key) || cache.put(key, prepareScript(script, env));
+-      scripts[i] = script;
+     }
++    /* One injection, one copy. A cached script is shared by every document that starts within its
++     * lifetime, while the triage below decides `@inject-into` and `code` per document. Writing that
++     * decision into the cached object would let one document without a realm turn a
++     * `@inject-into content` script into a page script for every document in the cache window. */
++    script = { ...script, [META_STR]: script[META_STR].slice() };
++    scripts[i] = script;
+     if (script[INJECT_INTO] !== CONTENT) {
+       env[PAGE] = true; // for registerScriptData
+     }
+@@ -303,6 +308,8 @@ export function triageRealms(scripts, forceContent, tabId, frameId, bag) {
+       if (bgRunsCode) toContent.push([scr.id, scr.key.data]);
+     } else {
+       // Asked for the content realm, which this build cannot compile: the page realm runs it.
++      // This is a per-document decision: `scr` is this injection's own copy (see `prepareScripts`),
++      // so the cache keeps the script's original `@inject-into` for the next document.
+       if (scr[INJECT_INTO] === CONTENT) scr[INJECT_INTO] = PAGE;
+       metaStr[0] = '';
+       code = forceContent ? ID_BAD_REALM : scr[__CODE];
+From 3e46b097f6b392ae9fd69bc91d24d5913c9f1d42 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Wed, 2 Dec 2026 13:08:07 +0300
+Subject: [PATCH] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F=D1=82?=
+ =?UTF-8?q?=D1=8C=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82=D1=8B,=20=D0=BA?=
+ =?UTF-8?q?=D0=BE=D0=B3=D0=B4=D0=B0=20=D0=BC=D0=B8=D1=80=20=D0=BD=D0=B5=20?=
+ =?UTF-8?q?=D0=BF=D0=BE=D0=B4=D0=BD=D1=8F=D0=BB=D1=81=D1=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/injected/content/inject.js | 87 +++++++++++++++++++++++++++++-----
+ 1 file changed, 74 insertions(+), 13 deletions(-)
+
+diff --git a/src/injected/content/inject.js b/src/injected/content/inject.js
+index 7488c9af..8c5e3707 100644
+--- a/src/injected/content/inject.js
++++ b/src/injected/content/inject.js
+@@ -17,9 +17,12 @@ let pageInjectable;
+ let pageSandbox;
+ /** @type {?Promise} the host's isolated world, once it was asked for */
+ let realmSandbox;
++/** Whether the host's world is up and takes code: decided per document, and it can be lost later. */
++let realmMode;
+ /** Sends a message to the host's isolated world, once it answered */
+ let realmPost;
+ /** Buckets already handed to a realm, so a second call cannot inject the same scripts twice */
++/** Content-realm scripts whose data and code have already been handed to the world. */
+ const delivered = createNullObj();
+ let frameEventWnd;
+ /** @type {ShadowRoot} */
+@@ -187,6 +190,15 @@ export function injectRealmSandbox() {
+         }
+       });
+   });
++  // A world that never answered must leave nothing behind: the scripts it was meant to run belong to
++  // the page realm then, and a later document is free to try again.
++  realmSandbox.then(ok => {
++    if (!ok) {
++      realmSandbox = null;
++      realmPost = null;
++      realmMode = false;
++    }
++  });
+   return realmSandbox;
  }
- function makeActiveLinks() {
-   const script = extras.value;
-@@ -395,7 +392,6 @@ function makeFindUrls() {
+ 
+@@ -218,7 +230,7 @@ export async function injectScripts(data, info, isXml) {
+   }
+   // A content-realm script runs in the host's isolated world when the document has one, and that
+   // world has to exist before the first of them is triaged into it.
+-  const realmMode = data[SCRIPTS].length && realmSupported() && await injectRealmSandbox();
++  realmMode = data[SCRIPTS].length && realmSupported() && await injectRealmSandbox();
+   const toContent = [];
+   for (const scr of data[SCRIPTS]) {
+     // Triage is what puts a script into a realm, so it runs either way; with the host's world the
+@@ -274,6 +286,11 @@ export async function injectScripts(data, info, isXml) {
+     if (wasInjectableFF && didPageLoseInjectability(toContent, data[SCRIPTS])) {
+       sendFeedback(toContent);
+     }
++    // A document whose first batch carried no content scripts still receives them here, and
++    // `injectAll` needs the world's relay to deliver one: without it they would be dropped.
++    if (!realmMode && realmSupported() && data[SCRIPTS].some(scr => scr[INJECT_INTO] === CONTENT)) {
++      realmMode = await injectRealmSandbox();
++    }
+     for (const scr of data[SCRIPTS]) {
+       triageScript(scr);
+     }
+@@ -473,25 +490,58 @@ async function injectPageList(runAt) {
+  * @param {VMScriptRunAt} runAt
+  * @return {Promise<void> | void}
+  */
+-function realmAll(runAt) {
++async function realmAll(runAt) {
+   const items = contLists?.[runAt];
+-  const key = `${CONTENT}:${runAt}`;
+-  if (!items || delivered[key]) return;
+-  delivered[key] = 1;
+-  bridge.post('ScriptData', { items, info: injectedInfo[CONTENT], logCapture: isLogCapture() }, CONTENT);
++  // Delivery is tracked per script: a bucket can grow after it was first delivered (`more`, a later
++  // batch), and a bucket-level flag would silently drop every script added afterwards.
++  const fresh = items?.filter(scr => !delivered[scr.id]);
++  if (!fresh?.length) return;
++  for (const scr of fresh) delivered[scr.id] = 1;
++  if (!await ensureRealmMode(fresh)) return fallbackToPage(fresh);
++  bridge.post('ScriptData', { items: fresh, info: injectedInfo[CONTENT], logCapture: isLogCapture() }, CONTENT);
+   injectedInfo[CONTENT] = false; // must be a sendable value to have own prop in the receiver
+   injectedRealms[CONTENT] = true;
+-  for (const { id, meta: { grant } } of items) {
++  for (const { id, meta: { grant } } of fresh) {
+     tardyQueue[id] = 1;
+     if (!grant.length) bridge.grantless[CONTENT] = 1;
+   }
+-  nextTask()::then(() => tardyQueueCheck(items));
+-  return realmList(runAt);
++  nextTask()::then(() => tardyQueueCheck(fresh));
++  return realmList(runAt, fresh);
  }
- function makeReloadHint() {
-   return (
--      store.failure === kDiscard ||
-       store.failure === 'scripts-skipped' ||
-       IS_APPLIED in store && store[IS_APPLIED] !== optionsData[IS_APPLIED] ||
-       Object.values(needsReload).some(Boolean)
-@@ -492,7 +488,7 @@ async function onInjectionFailureFix() {
-   // TODO: promisify options.set, resolve on storage write, await it instead of makePause
-   options.set('defaultInjectInto', AUTO);
-   await makePause(100);
--  await reloadTab();
-+  await browser.tabs.reload();
-   window.close();
+ 
+-/** @param {VMScriptRunAt} runAt */
+-async function realmList(runAt) {
+-  for (const scr of contLists[runAt]) {
++/** Brings the host's world up for a bucket that appeared after the first one. */
++async function ensureRealmMode(items) {
++  if (realmMode) return true;
++  if (!items?.length || !realmSupported()) return false;
++  realmMode = !!(await injectRealmSandbox());
++  return realmMode;
++}
++
++/**
++ * Runs content-realm scripts in the page realm, which is what a document whose world failed gets:
++ * the isolation is gone, but a script that runs beats a script that silently vanished.
++ * @param {VMInjection.Script[]} items
++ */
++async function fallbackToPage(items) {
++  for (const scr of items) {
++    const code = scr.code || await sendCmd('GetWrappedCode', { id: scr.id });
++    if (!code) {
++      log(ERROR, [scr.displayName], 'no code for a script that lost its realm');
++      continue;
++    }
++    scr.code = '';
++    tardyQueueCheck([scr]);
++    await inject({ code, displayName: scr.displayName }, null, false);
++    if (scr.meta.unwrap) Run(scr.id);
++  }
++}
++
++/**
++ * @param {VMScriptRunAt} runAt
++ * @param {VMInjection.Script[]} items - the scripts this call delivers, already marked as delivered
++ */
++async function realmList(runAt, items) {
++  for (const scr of items) {
+     if (runAt === 'idle') await nextTask();
+     if (runAt === 'end') await 0;
+     // The injection usually carries the code, but a fast path prepared before the document (`xhr`)
+@@ -505,7 +555,18 @@ async function realmList(runAt) {
+     tardyQueueCheck([scr]);
+     // The realm installed a setter for the script's key, so the assignment at the start of this
+     // code is what runs the script, the same way a browser-run content script starts.
+-    await inject({ code, displayName: scr.displayName }, null, true);
++    const error = await inject({ code, displayName: scr.displayName }, null, true);
++    if (error) {
++      // The world answered the handshake and then died: this script and the rest run in the page.
++      log(ERROR, [scr.displayName], error);
++      realmMode = false;
++      realmSandbox = null;
++      realmPost = null;
++      await fallbackToPage([scr]);
++    } else if (scr.meta.unwrap) {
++      // Nothing sends `Run` for unwrapped code: it has no setter to trigger the receiver's callback.
++      Run(scr.id);
++    }
+   }
  }
- function onRemoveScript() {
+ 
+From eacb5e3f6430ef741d1ba5fbe9ebd74b6d547c64 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Wed, 2 Dec 2026 15:36:07 +0300
+Subject: [PATCH] =?UTF-8?q?=D0=A1=D0=BE=D0=BE=D0=B1=D1=89=D0=B0=D1=82?=
+ =?UTF-8?q?=D1=8C=20=D0=BE=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82=D0=B0?=
+ =?UTF-8?q?=D1=85,=20=D0=BA=D0=BE=D1=82=D0=BE=D1=80=D1=8B=D0=B5=20=D0=BD?=
+ =?UTF-8?q?=D0=B5=20=D0=B7=D0=B0=D0=BF=D1=83=D1=81=D1=82=D0=B8=D0=BB=D0=B8?=
+ =?UTF-8?q?=D1=81=D1=8C=20=D0=B2=20=D0=BC=D0=B8=D1=80=D0=B5?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/background/utils/preinject.js         |  18 ++-
+ src/injected/content/inject.js            |  32 ++++-
+ src/injected/host-eval.js                 |  19 ++-
+ test/injected/inject-realm-status.test.js | 136 ++++++++++++++++++++++
+ 4 files changed, 196 insertions(+), 9 deletions(-)
+ create mode 100644 test/injected/inject-realm-status.test.js
+
+diff --git a/src/background/utils/preinject.js b/src/background/utils/preinject.js
+index 49cba22c..701a064e 100644
+--- a/src/background/utils/preinject.js
++++ b/src/background/utils/preinject.js
+@@ -21,7 +21,7 @@ import {
+ } from './storage';
+ import { getFrameDocId, getFrameDocIdAsObj } from './tabs';
+ import { addValueOpener, reifyValueOpener } from './values';
+-import { recordScripts, markRun, startLoad, isActive } from './mcp-observe';
++import { addLogs, recordScripts, markFailed, markRun, startLoad, isActive } from './mcp-observe';
+ import { hasGrant } from './mcp-grants';
+ import { startDocument } from './mcp-execution';
+ 
+@@ -38,6 +38,22 @@ addPublicCommands({
+   GetWrappedCode({ id }) {
+     return getWrappedCode(id);
+   },
++  /**
++   * A script the content script could not run: the host's world refused the code, or the code itself
++   * failed before it started. Without this report the record stays "pending" for the MCP tools and
++   * the popup keeps showing the script as still starting.
++   */
++  MarkFailed({ id, error }, src) {
++    const tabId = src.tab?.id;
++    if (tabId == null) return;
++    const msg = `${error || 'the script did not run'}`;
++    markFailed(tabId, src[kFrameId] || 0, +id, msg);
++    // `vm_script_logs` reads the log buffer, and an agent watching the tab expects to see the
++    // reason there, not only in the page's console.
++    if (isActive()) {
++      addLogs(tabId, [{ scriptId: +id, text: `the script did not run: ${msg}` }]);
++    }
++  },
+   /** @return {Promise<VMInjection>} */
+   async GetInjected({ url, [FORCE_CONTENT]: forceContent, done, realm }, src) {
+     const { tab, [kFrameId]: frameId, [kTop]: isTop } = src;
+diff --git a/src/injected/content/inject.js b/src/injected/content/inject.js
+index 8c5e3707..29d30ff5 100644
+--- a/src/injected/content/inject.js
++++ b/src/injected/content/inject.js
+@@ -1,5 +1,5 @@
+ import { bindEvents, CONSOLE_METHODS, fireBridgeEvent, META_STR } from '../util';
+-import { hostEval, hostEvalSupported, realmEval, realmSupported } from '../host-eval';
++import { hostEval, hostEvalSupported, isRealmGone, realmEval, realmSupported } from '../host-eval';
+ import * as bridge from './bridge';
+ import { Run } from './cmd-run';
+ import { elemByTag, makeElem, nextTask, onElement, sendCmd } from './util';
+@@ -374,8 +374,10 @@ function inject(item, iframeCb, toRealm) {
+   if (toRealm || hostEvalSupported()) {
+     // The promise matters for `@unwrap`, whose `Run` must not happen before the code is there.
+     return (toRealm ? realmEval : hostEval)(isCodeArray ? code.join('') : code)
+-      .then(error => { if (error) log(ERROR, [item.displayName], error); })
+-      .then(iframeCb);
++      // The answer must survive: a caller decides what a failed run means, and dropping it here
++      // left every failure looking like a successful injection.
++      .then(error => { if (error) log(ERROR, [item.displayName], error); return error; })
++      .then(iframeCb && (() => iframeCb()));
+   }
+   const script = makeElem('script', !isCodeArray && code);
+   // Firefox ignores sourceURL comment when a syntax error occurs so we'll print the name manually
+@@ -527,6 +529,7 @@ async function fallbackToPage(items) {
+     const code = scr.code || await sendCmd('GetWrappedCode', { id: scr.id });
+     if (!code) {
+       log(ERROR, [scr.displayName], 'no code for a script that lost its realm');
++      reportFailure(scr, 'no code for a script that lost its realm');
+       continue;
+     }
+     scr.code = '';
+@@ -549,6 +552,7 @@ async function realmList(runAt, items) {
+     const code = scr.code || await sendCmd('GetWrappedCode', { id: scr.id });
+     if (!code) {
+       log(ERROR, [scr.displayName], 'the host realm got no code');
++      reportFailure(scr, 'the host realm got no code');
+       continue;
+     }
+     scr.code = ''; // one shot: the world has the code once it answers
+@@ -556,20 +560,36 @@ async function realmList(runAt, items) {
+     // The realm installed a setter for the script's key, so the assignment at the start of this
+     // code is what runs the script, the same way a browser-run content script starts.
+     const error = await inject({ code, displayName: scr.displayName }, null, true);
+-    if (error) {
++    if (error && isRealmGone(error)) {
+       // The world answered the handshake and then died: this script and the rest run in the page.
+-      log(ERROR, [scr.displayName], error);
+       realmMode = false;
+       realmSandbox = null;
+       realmPost = null;
+       await fallbackToPage([scr]);
++    } else if (error) {
++      /* The world took the code, so the script belongs to the content realm, and this run is the
++       * only one there is: a wrapped script whose code failed never reached its setter, and nothing
++       * would report a run afterwards. The failure goes to the background, where the MCP tools read
++       * it, instead of leaving the script looking like it is still starting. */
++      Run(scr.id, CONTENT);
++      reportFailure(scr, error);
+     } else if (scr.meta.unwrap) {
+       // Nothing sends `Run` for unwrapped code: it has no setter to trigger the receiver's callback.
+-      Run(scr.id);
++      Run(scr.id, CONTENT);
+     }
+   }
+ }
+ 
++/**
++ * Tells the background a script did not run, so its record is not left "pending" and a log entry is
++ * there for an agent watching the tab. The error itself is already in the console, see `inject()`.
++ * @param {VMInjection.Script} scr
++ * @param {?string | Error} error
++ */
++function reportFailure({ id }, error) {
++  sendCmd('MarkFailed', { id, error: `${error?.message || error}` }).catch(logging.error);
++}
++
+ /** The `document-end` and `document-idle` buckets, at the moments a browser would run them. */
+ async function realmLater() {
+   if (getReadyState() === 'loading') {
+diff --git a/src/injected/host-eval.js b/src/injected/host-eval.js
+index 9d58c76f..52536921 100644
+--- a/src/injected/host-eval.js
++++ b/src/injected/host-eval.js
+@@ -113,6 +113,21 @@ const readDetail = (evt) => {
+   }
+ };
+ 
++/** The world never answered, so this document cannot use it anymore. */
++export const REALM_NO_ANSWER = 'the isolated world did not answer';
++/** The world refused the request itself (handshake, token, replay): it will not take code either. */
++export const REALM_REFUSED = 'refused by the isolated world: ';
++
++/**
++ * Whether an answer from the world means the world is unusable, rather than the code it was given
++ * failing on its own. Only the former may send the script somewhere else: a broken script re-run in
++ * the page would fail there too, and tearing the world down would hide it from the rest of the
++ * document.
++ * @param {string} error - an answer of `realmEval`
++ */
++export const isRealmGone = error => error === REALM_NO_ANSWER
++  || `${error}`::slice(0, REALM_REFUSED.length) === REALM_REFUSED;
++
+ /**
+  * Runs `code` in the host's isolated world, which belongs to the host and to the extension only.
+  *
+@@ -122,7 +137,7 @@ const readDetail = (evt) => {
+ export function realmEval(code) {
+   const token = safeGetUniqId();
+   return new Promise(resolve => {
+-    const timer = setTimeout(() => done('the isolated world did not answer'), 5000);
++    const timer = setTimeout(() => done(REALM_NO_ANSWER), 5000);
+     const done = error => {
+       clearTimeout(timer);
+       window::off(REALM_RESPONSE, onDone, true);
+@@ -135,7 +150,7 @@ export function realmEval(code) {
+     };
+     const onDenied = evt => {
+       const detail = readDetail(evt);
+-      if (detail && detail.token === token) done(`refused by the isolated world: ${detail.reason}`);
++      if (detail && detail.token === token) done(REALM_REFUSED + detail.reason);
+     };
+     window::on(REALM_RESPONSE, onDone, true);
+     window::on(REALM_DENIED, onDenied, true);
+diff --git a/test/injected/inject-realm-status.test.js b/test/injected/inject-realm-status.test.js
+new file mode 100644
+index 00000000..f67d5a5c
+--- /dev/null
++++ b/test/injected/inject-realm-status.test.js
+@@ -0,0 +1,136 @@
++/**
++ * What a content-realm script is reported as: a script handed to the host's own world (`lb-realm`)
++ * belongs to `CONTENT`, and one the world could not run must not stay "injecting": the background
++ * gets a failure for it, while a world that stopped answering still sends the script to the page.
++ */
++
++const mockRealmEval = jest.fn();
++const mockSendCmd = jest.fn();
++
++jest.mock('@/injected/host-eval', () => ({
++  ...jest.requireActual('@/injected/host-eval'),
++  hostEvalSupported: () => false,
++  realmSupported: () => true,
++  realmEval: code => mockRealmEval(code),
++}));
++jest.mock('@/injected/content/bridge', () => ({
++  addHandlers: () => {},
++  grantless: {},
++  ids: {},
++  injectInto: 'content',
++  onScripts: [],
++  pathMaps: {},
++  post: () => {},
++  setCache: () => ({}),
++  setPathMaps: () => {},
++  setPost: () => {},
++}));
++jest.mock('@/injected/content/gm-api-content', () => ({ sendSetPopup: () => {} }));
++jest.mock('@/injected/content/logs', () => ({ isLogCapture: () => false }));
++jest.mock('@/injected/content/mcp', () => ({ restoreMcp: () => {} }));
++jest.mock('@/injected/content/util', () => ({
++  elemByTag: () => global.document.documentElement,
++  makeElem: tag => global.document.createElement(tag),
++  nextTask: () => Promise.resolve(),
++  onElement: (tag, cb, arg) => Promise.resolve(cb(arg)),
++  sendCmd: (...args) => mockSendCmd(...args),
++}));
++// The injected bundle's safe globals are shared with the real `src/injected/util`, which pulls the
++// whole content bridge with it, so the few names `inject.js` uses from it are stubbed here.
++jest.mock('@/injected/util', () => ({
++  CONSOLE_METHODS: [],
++  META_STR: 'metaStr',
++  bindEvents: () => () => {},
++  fireBridgeEvent: () => {},
++}));
++
++const READY_RE = /new CustomEvent\('([^']+)'\)/;
++const CODE = 'the code';
++
++/** @type {string[]} answers of the host's world, consumed in order */
++let answers;
++let injectScripts;
++let bridge;
++
++beforeEach(() => {
++  answers = [];
++  // The console keeps the details in a real browser; the test only cares about the reports.
++  global.log = jest.fn();
++  mockRealmEval.mockReset();
++  mockRealmEval.mockImplementation(async (code) => {
++    const ready = READY_RE.exec(code);
++    // The install call of `injectRealmSandbox` is answered by firing the event it waits for.
++    if (ready) window.dispatchEvent(new CustomEvent(ready[1]));
++    return answers.length ? answers.shift() : null;
++  });
++  mockSendCmd.mockReset();
++  mockSendCmd.mockImplementation(
++    cmd => Promise.resolve(cmd === 'GetWrappedCode' ? CODE : undefined),
++  );
++  jest.isolateModules(() => {
++    global.__.INIT_FUNC_NAME = 'vmInitTest';
++    injectScripts = require('@/injected/content/inject').injectScripts;
++    bridge = require('@/injected/content/bridge');
++  });
++});
++
++function makeScript({ unwrap, id = 7 }) {
++  return {
++    code: CODE,
++    displayName: `script ${id}`,
++    gmi: {},
++    id,
++    [INJECT_INTO]: CONTENT,
++    key: { data: `d${id}`, win: `w${id}` },
++    meta: { grant: [], unwrap },
++    metaStr: ['', 0, 4, 8, ''],
++    [RUN_AT]: 'start',
++  };
++}
++
++const injection = scripts => ({
++  cache: {},
++  info: { gmi: {} },
++  [SCRIPTS]: scripts,
++});
++
++const markFailedCalls = () => mockSendCmd.mock.calls.filter(([cmd]) => cmd === 'MarkFailed');
++
++test('an unwrapped script run in the host realm reports a run in CONTENT', async () => {
++  answers = [null, null]; // the install, then the script
++  await injectScripts(injection([makeScript({ unwrap: true })]), { gmi: {} }, false);
++  expect(mockRealmEval).toHaveBeenCalledTimes(2);
++  expect(bridge.ids[7]).toBe(CONTENT);
++  expect(markFailedCalls()).toEqual([]);
++  expect(mockSendCmd).toHaveBeenCalledWith('Run', expect.objectContaining({ ids: [7] }));
++});
++
++test('a script that failed in the host realm is reported instead of looking "injecting"', async () => {
++  const error = 'Unexpected token }';
++  answers = [null, error];
++  await injectScripts(injection([makeScript({ unwrap: false })]), { gmi: {} }, false);
++  // A wrapped script never reached its setter, so nothing else would report this run.
++  expect(bridge.ids[7]).toBe(CONTENT);
++  expect(markFailedCalls()).toEqual([['MarkFailed', { id: 7, error }]]);
++});
++
++test('a world that stopped answering sends the script to the page and reports no failure', async () => {
++  answers = [null, 'the isolated world did not answer'];
++  await injectScripts(injection([makeScript({ unwrap: true })]), { gmi: {} }, false);
++  expect(mockSendCmd).toHaveBeenCalledWith('GetWrappedCode', { id: 7 });
++  expect(bridge.ids[7]).toBe(PAGE);
++  expect(markFailedCalls()).toEqual([]);
++});
++
++test('a script the world was given but the host has no code for is reported as failed', async () => {
++  answers = [null];
++  mockSendCmd.mockImplementation(() => Promise.resolve(undefined));
++  const script = makeScript({ unwrap: true });
++  script.code = '';
++  // The metablock text is already there, so triage needs no code to slice it out.
++  script.metaStr = ['// ==UserScript==', 0, 4, 8, ''];
++  await injectScripts(injection([script]), { gmi: {} }, false);
++  expect(markFailedCalls()).toEqual([['MarkFailed', { id: 7, error: 'the host realm got no code' }]]);
++  // Nothing ran, so nothing may be marked as run.
++  expect(bridge.ids[7]).toBeUndefined();
++});
+From f9d80a45f4e9018571e6558c93d9e820829bcfd8 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Wed, 2 Dec 2026 16:20:14 +0300
+Subject: [PATCH] =?UTF-8?q?=D0=94=D0=BE=D0=B3=D0=BE=D0=BD=D1=8F=D1=82?=
+ =?UTF-8?q?=D1=8C=20=D0=BC=D0=BE=D1=81=D1=82=20MCP,=20=D0=BF=D0=BE=D0=B4?=
+ =?UTF-8?q?=D0=BD=D1=8F=D0=B2=D1=88=D0=B8=D0=B9=D1=81=D1=8F=20=D0=BF=D0=BE?=
+ =?UTF-8?q?=D0=B7=D0=B6=D0=B5=20=D0=B2=D0=BE=D1=80=D0=BA=D0=B5=D1=80=D0=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/background/utils/mcp.js         |  92 ++++++++++++---
+ test/background/mcp-restore.test.js | 168 ++++++++++++++++++++++++++++
+ test/mock/polyfill.js               |  12 ++
+ 3 files changed, 258 insertions(+), 14 deletions(-)
+ create mode 100644 test/background/mcp-restore.test.js
+
+diff --git a/src/background/utils/mcp.js b/src/background/utils/mcp.js
+index 4fcb853c..8624e34e 100644
+--- a/src/background/utils/mcp.js
++++ b/src/background/utils/mcp.js
+@@ -34,20 +34,56 @@ let current = null;
+ 
+ /** Where an approved connection is remembered, so a browser restart does not ask again. */
+ const S_MCP = 'mcp';
++/** Attempts one round makes while the bridge of this browser may still be starting. */
++const RESTORE_ATTEMPTS = 10;
++const RESTORE_INTERVAL = 1000;
++/**
++ * Minutes to wait before the next round when the bridge is not there at all. The worker wakes
++ * long after the browser may have given up, so it cannot count on being alive for one long try:
++ * it leaves an alarm behind and tries again when that alarm wakes it.
++ */
++const RESTORE_LADDER = [1, 5, 15, 60];
++const RESTORE_ALARM = 'mcp-restore';
+ 
+ /** Whether this worker already looked for a remembered connection. */
+ let restoreTried = false;
+ 
++/** The one place the saved pairing is read. */
++async function readSavedConnection() {
++  try {
++    const { [S_MCP]: saved } = await chrome.storage.local.get(S_MCP);
++    return saved?.port > 0 && saved.token ? saved : null;
++  } catch {
++    return null; // an unreadable record simply means there is nothing to restore
++  }
++}
++
++/** The one place the saved pairing is written. */
+ async function rememberConnection(record) {
+   try {
+     await chrome.storage.local.set({ [S_MCP]: record });
+   } catch { /* a lost pairing is not worth breaking the connection over */ }
+ }
+ 
++/** The one place the saved pairing is dropped. A pairing nobody saved has nothing to retry. */
+ function forgetConnection() {
++  restoreTried = true;
++  stopRestoreAlarm();
+   chrome.storage.local.remove(S_MCP).catch(() => {});
+ }
+ 
++/** The alarm name carries the step, so the ladder needs no state that a dead worker would lose. */
++function scheduleRestoreAlarm(step) {
++  const minutes = RESTORE_LADDER[step];
++  if (minutes) chrome.alarms.create(`${RESTORE_ALARM}:${step}`, { delayInMinutes: minutes });
++}
++
++function stopRestoreAlarm() {
++  for (let step = 0; step < RESTORE_LADDER.length; step++) {
++    chrome.alarms.clear(`${RESTORE_ALARM}:${step}`);
++  }
++}
++
+ /** Whether an agent may read this tab: the server is up and the user granted the tab */
+ const isObserving = tabId => status === 'open' && hasGrant(tabId);
+ const getObservedTab = src => {
+@@ -194,6 +230,8 @@ function connect({ port, token }) {
+   registerTools(client);
+   client.on('status', (s) => {
+     status = s;
++    // Nothing left to retry once a bridge answers, whichever way the pairing was started.
++    if (s === 'open') stopRestoreAlarm();
+     notifyState();
+     // Observe pages from the moment a connection is attempted so a blip doesn't lose data
+     setActive(s === 'open' || s === 'connecting');
+@@ -209,26 +247,52 @@ function connect({ port, token }) {
+ /**
+  * Connects to the bridge an earlier session approved. The token is remembered on the extension's
+  * own disk, so the browser restarting does not turn into another confirmation prompt.
++ *
++ * One round is a few immediate attempts: the service worker can wake before the bridge of this
++ * browser is listening. When even those fail, the round leaves an alarm behind, so the worker
++ * wakes up later (the browser, not the worker, owns the clock here) and runs another round.
++ * @param {number} [ladderStep] - which delay of `RESTORE_LADDER` to use for the next round.
+  */
+-async function restoreSavedConnection() {
++async function restoreSavedConnection(ladderStep = 0) {
+   if (restoreTried) return;
+   restoreTried = true;
+-  let saved;
+-  try {
+-    ({ [S_MCP]: saved } = await chrome.storage.local.get(S_MCP));
+-  } catch {
+-    return; /* an unreadable record simply means there is nothing to restore */
+-  }
+-  if (!(saved?.port > 0 && saved.token) || status !== 'idle') return;
+-  /* The bridge this browser runs may start after this worker wakes, so a first attempt can fail
+-   * for no reason at all: keep trying for a moment before giving up on the remembered pairing. */
+-  for (let attempt = 0; attempt < 10 && status !== 'open'; attempt++) {
+-    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000));
+-    if (status === 'idle' || status === 'closed') connect(saved);
++  const saved = await readSavedConnection();
++  if (!saved) return stopRestoreAlarm();
++  /* An approval on screen is the user's decision to make, and a bridge that already answers must
++   * not be replaced by a remembered one. A `closed` or `connecting` status is exactly the case a
++   * round is for: the previous attempts failed and only a new socket can tell whether it is up. */
++  if (pending || status === 'open') return;
++  /* Each attempt closes the previous client and opens a new socket, so a failure really is
++   * followed by another try instead of the client's own backlog of one socket. */
++  for (let attempt = 0; attempt < RESTORE_ATTEMPTS && status !== 'open'; attempt++) {
++    if (attempt) await new Promise(resolve => setTimeout(resolve, RESTORE_INTERVAL));
++    if (status !== 'open') connect(saved);
+   }
++  if (status === 'open') stopRestoreAlarm();
++  else scheduleRestoreAlarm(ladderStep);
+ }
+ 
+-restoreSavedConnection();
++/**
++ * A worker that woke later than the bridge needs a fresh round: the one it ran at import was
++ * spent long before the browser was ready to talk. The ladder starts over, since this is a
++ * different moment of the same day and not a failed attempt.
++ */
++function dueToWakeUp() {
++  restoreTried = false;
++  restoreSavedConnection();
++}
++
++chrome.runtime.onStartup.addListener(dueToWakeUp);
++chrome.runtime.onInstalled.addListener(dueToWakeUp);
++chrome.alarms.onAlarm.addListener(({ name }) => {
++  if (!name.startsWith(RESTORE_ALARM)) return;
++  // The name of the alarm we woke from says how far the ladder has climbed.
++  const step = +name.slice(RESTORE_ALARM.length + 1) || 0;
++  restoreTried = false;
++  restoreSavedConnection(step + 1);
++});
++
++restoreSavedConnection().catch(() => {});
+ 
+ function getAliveScript(id) {
+   const script = getScriptById(id);
+diff --git a/test/background/mcp-restore.test.js b/test/background/mcp-restore.test.js
+new file mode 100644
+index 00000000..97e272d9
+--- /dev/null
++++ b/test/background/mcp-restore.test.js
+@@ -0,0 +1,168 @@
++import { createClient } from '@violentmonkey/mcp-client';
++
++jest.mock('@violentmonkey/mcp-client', () => ({
++  createClient: jest.fn(),
++  ErrorCode: { Denied: 403, NotFound: 404, InvalidParams: 400, Internal: 500 },
++  ToolCallError: class extends Error {
++    constructor(code, message) { super(message); this.code = code; }
++  },
++}), { virtual: true });
++jest.mock('@/common', () => ({ ...jest.requireActual('@/common'), keepAlive: jest.fn() }));
++jest.mock('@/background/utils/init', () => {
++  const handlers = {};
++  return {
++    commands: handlers,
++    addOwnCommands: obj => Object.assign(handlers, obj),
++    addPublicCommands: obj => Object.assign(handlers, obj),
++  };
++});
++jest.mock('@/background/utils/broadcast', () => jest.fn());
++jest.mock('@/background/utils/db', () => ({ getScriptById: jest.fn(), parseScript: jest.fn() }));
++jest.mock('@/background/utils/tabs', () => ({
++  tabsOnRemoved: { addListener: jest.fn() },
++  getTabUrl: tab => tab.url,
++}));
++jest.mock('@/background/utils/script', () => ({}));
++jest.mock('@/background/utils/tester', () => ({}));
++
++const SAVED = { port: 4321, token: 'saved' };
++const ATTEMPTS = 10;
++/** What a round of attempts takes: nine one-second waits between ten attempts. */
++const ROUND_MS = 20000;
++
++let clientOpens;
++let alarmCreate;
++let alarmClear;
++let alarmListeners;
++let startupListeners;
++
++/**
++ * One fresh worker: its module runs a restore round as it is imported. Both modules are taken
++ * from the same registry, so the state read here is the state that worker reports.
++ */
++function importWorker() {
++  let mcp;
++  let commands;
++  jest.isolateModules(() => {
++    mcp = require('@/background/utils/mcp');
++    ({ commands } = require('@/background/utils/init'));
++  });
++  return { mcp, commands };
++}
++
++function mockClient(fn) {
++  createClient.mockReset().mockImplementation(() => {
++    let onStatus;
++    return {
++      handle: () => {},
++      on: (event, listener) => { onStatus = listener; },
++      connect: () => onStatus(fn ? fn() : clientOpens ? 'open' : 'closed'),
++      close: () => onStatus('closed'),
++    };
++  });
++}
++
++beforeEach(() => {
++  jest.useFakeTimers();
++  clientOpens = false;
++  alarmListeners = [];
++  startupListeners = [];
++  jest.spyOn(chrome.storage.local, 'get').mockResolvedValue({ mcp: SAVED });
++  jest.spyOn(chrome.storage.local, 'set').mockResolvedValue();
++  jest.spyOn(chrome.storage.local, 'remove').mockResolvedValue();
++  alarmCreate = jest.spyOn(chrome.alarms, 'create').mockResolvedValue();
++  alarmClear = jest.spyOn(chrome.alarms, 'clear').mockResolvedValue();
++  chrome.alarms.onAlarm.addListener = fn => alarmListeners.push(fn);
++  chrome.runtime.onStartup.addListener = fn => startupListeners.push(fn);
++  mockClient();
++});
++
++afterEach(() => {
++  jest.useRealTimers();
++  jest.restoreAllMocks();
++});
++
++test('a worker start retries the saved pairing instead of making one attempt', async () => {
++  const set = chrome.storage.local.set;
++  importWorker();
++  await jest.advanceTimersByTimeAsync(ROUND_MS);
++  expect(createClient).toHaveBeenCalledTimes(ATTEMPTS);
++  expect(createClient).toHaveBeenCalledWith(expect.objectContaining({ port: SAVED.port, token: SAVED.token }));
++  // Every attempt writes the same single record through the same key.
++  expect(set).toHaveBeenCalledWith({ mcp: SAVED });
++  expect(set.mock.calls.every(([record]) => Object.keys(record).join() === 'mcp')).toBe(true);
++});
++
++test('a failed round leaves an alarm, and its wake-up finishes the pairing', async () => {
++  const { commands } = importWorker();
++  await jest.advanceTimersByTimeAsync(ROUND_MS);
++  expect(commands.McpGetState().status).not.toBe('open');
++  expect(alarmCreate).toHaveBeenCalledWith('mcp-restore:0', { delayInMinutes: 1 });
++  expect(alarmListeners).toHaveLength(1);
++
++  // The bridge of this browser came up a minute later.
++  clientOpens = true;
++  alarmListeners[0]({ name: 'mcp-restore:0' });
++  await jest.advanceTimersByTimeAsync(1);
++  expect(commands.McpGetState()).toMatchObject({ status: 'open', port: SAVED.port });
++  expect(createClient).toHaveBeenCalledTimes(ATTEMPTS + 1);
++  // Nothing is left to retry: the ladder stops as soon as a bridge answers.
++  expect(alarmClear).toHaveBeenCalledWith('mcp-restore:0');
++  expect(alarmCreate).toHaveBeenCalledTimes(1);
++});
++
++test('the ladder climbs and then gives up instead of waking the worker forever', async () => {
++  const steps = [];
++  alarmCreate.mockImplementation((name, { delayInMinutes }) => {
++    steps.push([name, delayInMinutes]);
++    return Promise.resolve();
++  });
++  importWorker();
++  await jest.advanceTimersByTimeAsync(ROUND_MS);
++  for (let step = 0; step < 5; step++) {
++    alarmListeners[0]({ name: `mcp-restore:${step}` });
++    await jest.advanceTimersByTimeAsync(ROUND_MS);
++  }
++  expect(steps).toEqual([
++    ['mcp-restore:0', 1],
++    ['mcp-restore:1', 5],
++    ['mcp-restore:2', 15],
++    ['mcp-restore:3', 60],
++  ]);
++});
++
++test('a browser startup after the ladder gave up starts a fresh round', async () => {
++  importWorker();
++  await jest.advanceTimersByTimeAsync(ROUND_MS);
++  expect(createClient).toHaveBeenCalledTimes(ATTEMPTS);
++  expect(startupListeners).toHaveLength(1);
++  startupListeners[0]();
++  await jest.advanceTimersByTimeAsync(ROUND_MS);
++  expect(createClient).toHaveBeenCalledTimes(ATTEMPTS * 2);
++});
++
++test('a worker with no saved pairing connects to nothing and retries nothing', async () => {
++  chrome.storage.local.get.mockResolvedValue({});
++  importWorker();
++  await jest.advanceTimersByTimeAsync(ROUND_MS);
++  expect(createClient).not.toHaveBeenCalled();
++  expect(alarmCreate).not.toHaveBeenCalled();
++});
++
++test('an approval on screen is not replaced by the remembered pairing', async () => {
++  mockClient(() => 'open');
++  const { mcp } = importWorker();
++  // The connect URL arrives before the worker gets to read the saved record.
++  expect(mcp.requestMcpConnection('https://example.com/?port=9999&token=fresh')).toBe(true);
++  await jest.advanceTimersByTimeAsync(ROUND_MS);
++  expect(createClient).not.toHaveBeenCalledWith(expect.objectContaining({ token: SAVED.token }));
++});
++
++test('disconnecting clears the saved pairing and the ladder', async () => {
++  const remove = chrome.storage.local.remove;
++  const { commands } = importWorker();
++  await jest.advanceTimersByTimeAsync(ROUND_MS);
++  commands.McpDisconnect();
++  expect(remove).toHaveBeenCalledWith('mcp');
++  expect(alarmClear).toHaveBeenCalledWith('mcp-restore:0');
++});
+diff --git a/test/mock/polyfill.js b/test/mock/polyfill.js
+index 44e3743f..b396dabc 100644
+--- a/test/mock/polyfill.js
++++ b/test/mock/polyfill.js
+@@ -23,6 +23,18 @@ global.browser = {
+       options_ui: {},
+     }),
+     getPlatformInfo: async () => ({}),
++    onStartup: { addListener: () => {} },
++    onInstalled: { addListener: () => {} },
++  },
++  // Both are only created and cleared here; a test replaces them when the wake-up matters.
++  alarms: {
++    create() {
++      return Promise.resolve();
++    },
++    clear() {
++      return Promise.resolve();
++    },
++    onAlarm: { addListener: () => {} },
+   },
+   tabs: {
+     onRemoved: { addListener: () => {} },

@@ -156,11 +156,31 @@ Violentmonkey ставится автоматически при первом з
 крошечный мост (`AddScriptToExecuteOnDocumentCreated`), расширение отдаёт ему код DOM-событием, а хост исполняет
 его через `ExecuteScript`, которому CSP страницы не указ. Так скрипты работают и на сайтах со строгим CSP.
 
-Пересобрать сборку: `make vm` (или `powershell -File tools/build-violentmonkey.ps1`) — скрипт собирает форк из
-соседнего каталога `..\violentmonkey` (`pnpm build:mv3`) и пакует в `assets\violentmonkey.zip`. В сборку пишется
+Пересобрать сборку: `make vm` (или `powershell -File tools/build-violentmonkey.ps1`, либо `make vm-sh` из
+POSIX-шелла) — скрипт собирает форк из соседнего каталога `..\violentmonkey` (`pnpm build:mv3`) и пакует в
+`assets\violentmonkey.zip`. В сборку пишется
 `build-id.txt` (хеш её файлов): браузер сравнивает его с установленной копией и при расхождении переустанавливает
 расширение при следующем запуске — манифест при пересборке форка версию не меняет. Пользовательские скрипты при
 этом сохраняются.
+
+Форк описан патчем `patches/violentmonkey-host-eval.patch`. В нём только коммиты форка, без откатов upstream, и
+он применяется одной командой к чистому клону upstream на коммите из своего трейлера `base-commit:`
+(сейчас `2c2efb2`, «chore: update locale files from Transifex»):
+
+```sh
+git clone https://github.com/violentmonkey/violentmonkey.git fork
+git -C fork checkout 2c2efb2
+git -C fork am /path/to/patches/violentmonkey-host-eval.patch
+```
+
+Форк **не** догоняет upstream: это осознанное решение, а не отставание, поэтому ребейз на `origin/master` и мерж
+upstream-коммитов не планируются, и в патч они не попадают.
+
+CI (job `extension` в `.github/workflows/build.yml`) проверяет именно это: читает `base-commit` из патча,
+применяет его, собирает `pnpm build:mv3` и сверяет `assets/violentmonkey.zip` с получившимися исходниками —
+совпадением `build-id.txt` и маркерами форка (`lb-realm`, `GetWrappedCode`, `persistAcrossSessions`). Побайтово
+zip не сравнивается: сборка webpack и deflate недетерминированы, стабильны только отметка сборки и содержимое.
+Ту же проверку локально делает `make vm-check`.
 
 Мост работает и в подфреймах: каждый документ ставит себе имя, а браузер адресует ответ тому фрейму, чьё сообщение
 пришло, поэтому юзерскрипт с `@match` на iframe выполняется внутри этого iframe (`@noframes` при этом соблюдается).

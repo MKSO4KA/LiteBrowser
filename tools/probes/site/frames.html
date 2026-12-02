@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>LiteBrowser frames probe</title>
+</head>
+<body>
+<h1>frames probe</h1>
+<p>Two cross-origin iframes with a strict CSP, so a userscript can only run inside them
+through the host bridge.</p>
+<iframe src="https://github.com/" width="400" height="300"></iframe>
+<iframe src="https://www.google.com/" width="400" height="300"></iframe>
+<script>
+  // The top document marks itself too, so a single check tells the two realms apart.
+  window.__lbProbeLoaded = true;
+</script>
+</body>
+</html>

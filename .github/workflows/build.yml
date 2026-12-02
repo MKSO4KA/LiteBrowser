@@ -17,6 +17,82 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The app embeds the Violentmonkey fork as assets/violentmonkey.zip, so the zip has to be a build
+  # of the patch this repository carries — otherwise a rebuild of the fork never reaches the app.
+  # The job does not clone the fork repository: it clones upstream Violentmonkey, checks out the
+  # base commit written into the patch itself (`base-commit:` trailer) and applies the patch with
+  # `git am`. That is exactly the recipe README.md documents for a person, and the patch is the only
+  # input under review here. A fork remote could change without any commit in this repository, and
+  # the check would then compare the artifact with sources nobody reviewed.
+  extension:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Node runs the Violentmonkey build (gulp + webpack) and the pack/check scripts. The build
+      # mark of the committed zip is comparable with a fresh one only when both were built by the
+      # same toolchain, so the major version here must match the one `make vm` used.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # pnpm, not `corepack enable`: package.json's `packageManager` names a version corepack may
+      # not have, and the lockfile is written by the pnpm 10 line.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Apply the fork's patch to the base commit
+        shell: pwsh
+        run: |
+          $patch = 'patches/violentmonkey-host-eval.patch'
+          $base = (Select-String -Path $patch -Pattern '^base-commit: ([0-9a-f]{40})').Matches[0].Groups[1].Value
+          if (-not $base) { throw 'the patch carries no base-commit trailer' }
+          Write-Host "base commit: $base"
+          # A blobless clone: the build needs the tree, not the history.
+          git clone --filter=blob:none --no-checkout https://github.com/violentmonkey/violentmonkey.git fork
+          git -C fork checkout $base
+          git -C fork am (Resolve-Path $patch)
+          $applied = git -C fork rev-list --count "$base..HEAD"
+          $expected = (Select-String -Path $patch -Pattern '^From [0-9a-f]{40} ').Count
+          if ($applied -ne $expected) { throw "applied $applied of $expected commits" }
+          Write-Host "applied $applied commits of the fork"
+
+      - name: Install
+        working-directory: fork
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        working-directory: fork
+        run: pnpm run lint
+
+      - name: Test
+        working-directory: fork
+        run: pnpm run test
+
+      - name: Build MV3
+        working-directory: fork
+        run: pnpm run build:mv3
+
+      # The zip is not compared byte for byte with the committed one: webpack output and deflate
+      # both vary with the exact toolchain, and the committed zip is packed with a fixed timestamp
+      # only against itself. What is stable across builds — and what the app actually reads — is the
+      # build mark and the fork's markers, so those are what the committed artifact is checked on.
+      - name: Pack and compare with the committed zip
+        shell: pwsh
+        run: |
+          node tools/pack-violentmonkey.mjs fork/dist-mv3 fresh.zip
+          $fresh = (Get-Content (Join-Path $PWD 'fork/dist-mv3/build-id.txt') -Raw).Trim()
+          Write-Host "fresh build mark: $fresh"
+          # Fails on a missing mark, a mark that disagrees with the files the zip carries, a zip
+          # built from sources other than this patch, or a build without the fork's markers.
+          node tools/check-violentmonkey-zip.mjs assets/violentmonkey.zip --expect-build-id $fresh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: violentmonkey-mv3
+          path: fresh.zip
+
   windows:
     runs-on: windows-latest
     steps:
