@@ -1,5 +1,14 @@
 # Investigation Summary: Violentmonkey chrome.userScripts API Missing in WebView2
 
+> **Historical document — 2026-11-30.** Current status lives in `docs/STATUS.md` (Russian); this
+> file is kept as the record of how the problem was found. Two claims below are **wrong**:
+> “`chrome.scripting` is also `undefined`” (it is available in WebView2 157 and is the path the
+> fork registers its injector through) and “в подфреймах мост не ставится — запрос из iframe нельзя
+> адресовать обратно во фрейм” (a frame's message arrives on its own
+> `ICoreWebView2Frame2::add_WebMessageReceived`, so the answer is addressed to that frame — frames
+> work, including cross-site ones). Paths `.tmp-probe/` no longer exist: probes moved to
+> `tools/probes/`.
+
 > **Итог (2026-11-30, третья сессия): работает end-to-end.** Юзерскрипты выполняются, в том
 > числе на сайтах со строгим CSP (проверено на `github.com`), `vm_*` инструменты MCP отвечают.
 >

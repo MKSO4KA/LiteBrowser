@@ -7,6 +7,11 @@
 артефакт `LiteBrowser-windows-x64` (exe + README). Локально в Termux можно запускать только
 `cargo test` (ядро кроссплатформенное; UI/WebView2 — только Windows).
 
+**Единый источник истины о том, что работает: `docs/STATUS.md`** (таблица возможностей с датой,
+статусом и способом проверки). Этот файл описывает устройство и решения; если строка расходится
+с `docs/STATUS.md`, верен `STATUS.md`. Исторические заметки (`issue.md`, `INVESTIGATION_*.md`)
+на истину не претендуют и помечены как снимки на дату.
+
 ## Что было сделано (2026-11-30)
 
 1. **Русификация** — все строки `ui/app.slint` и `src/*.rs` переведены на русский.
@@ -18,18 +23,24 @@
    (`crx::violentmonkey_needs_install`). Почему не оригинал — см. «Почему форк Violentmonkey».
 3. **Кнопка «Панель»** (`app.slint`, страница расширений) — открывает родную страницу
    управления расширения в новой вкладке. Путь читается из `options_ui.page` манифеста
-   (`crx::options_page`). У Violentmonkey это `options/index.html#settings` — там дашборд
-   со списком скриптов, редактором и включателями. Кнопка показывается только у расширений,
-   у которых options-страница есть (`has_panel`).
+   (`crx::options_page`), причём **фрагмент отбрасывается намеренно**: манифест Violentmonkey
+   объявляет `options/index.html#settings`, и с фрагментом кнопка вела бы в настройки, а не в
+   панель. Открывается `chrome-extension://<id>/options/index.html` — дашборд со списком скриптов,
+   редактором и включателями. Кнопка показывается только у расширений, у которых options-страница
+   есть (`has_panel`).
 4. **Мост Violentmonkey ↔ MCP** (`src/vm_bridge.rs`). Violentmonkey 2.50 имеет встроенный
    агент-протокол: расширение подключается как WS-клиент и обслуживает инструменты
    `scripts_list/get/write/set_enabled/delete`, `tabs_list`, `tab_scripts`, `tab_reload`,
    `script_logs`, `scripts_test_match`. Мост их проксирует.
    **Порт общий с MCP:** WS-апгрейд принимает сам MCP-листенер (`mcp::serve` → `WsSink` →
    `vm_bridge::attach`), поэтому ссылка спаривания — `mcp_connect?port=<порт MCP>&token=<vm-token>`,
-   один порт на клиента и на расширение. Свой листенер моста (29527, `vm-port.txt`) остаётся
-   страховкой на случай, если MCP выключен или его порт занят. Проверено: `ws://127.0.0.1:<порт MCP>/ws`
+   один порт на клиента и на расширение. Проверено: `ws://127.0.0.1:<порт MCP>/ws`
    с `hello` отвечает `{"type":"ready"}`, а JSON-RPC `initialize` на том же порту работает.
+   Свой листенер моста (`paths.vm_port()`, файл `vm-port.txt`) поднимается в `start_mcp_server`
+   **только при включённой службе MCP** и **до** привязки MCP-порта: это страховка на случай, если
+   порт MCP занят, но **не** на случай, если MCP выключен — при `mcp_enabled == false` функция
+   делает ранний `return`, и не поднимается ни MCP, ни мост. Инструменты `vm_*` доступны только
+   при включённой службе MCP.
 
 ## Почему форк Violentmonkey (важно)
 
@@ -45,11 +56,18 @@ github.com/violentmonkey/violentmonkey + патч в рабочем дереве
 
 - `scripts/manifest-helper.js` — в MV3-манифест добавлен permission `scripting`.
 - `src/common/browser-scripts-api.js` — `registerInjector` регистрирует инжектор через
-  `chrome.scripting.registerContentScripts` (ISOLATED-мир, ровно как в MV2), если
-  `chrome.userScripts` нет; `executeScript` и inline-код остаются за `userScripts`.
+  `chrome.userScripts`, если проба `probeUserScripts()` (`getScripts`) реально ответила, и через
+  `chrome.scripting.registerContentScripts` (ISOLATED-мир, ровно как в MV2) во всех остальных
+  случаях — в том числе когда объект `chrome.userScripts` есть, а вызовы падают (тумблер выключен).
+  Конфигураций две (`INJECTOR_FILES` — пути строками, `INJECTOR_USER_SCRIPTS` — `{ file }`), потому
+  что каждый API отвергает чужую форму. `executeScript` тоже спрашивает пробу: без рабочего
+  `userScripts` код уходит в мир страницы через мост хоста (`relayToPage` →
+  `chrome.scripting.executeScript` → `page_bridge.js`). За `userScripts` остаются только
+  предварительная регистрация кода (`registerScriptData` в `preinject-core.js`) и inline-путь.
 - `src/background/utils/preinject-core.js` — inline-регистрация (`ffInject`) без API просто
-  не выполняется (инъекция идёт классическим путём через `GetInjected`), плюс на MV3 включён
-  сбор CSP-nonce из заголовков, иначе на сайтах со строгим CSP `<script>` не выполнится.
+  не выполняется (инъекция идёт классическим путём через `GetInjected`). CSP-nonce из заголовков
+  собирается **только для Firefox** (флаг `ffCsp`, `detectStrictCsp`): на Chromium при строгом CSP
+  без `unsafe-inline` вместо nonce ставится `forceContent`, а код исполняет мост хоста.
 - `src/background/sw.js` — `registerInjector()` при старте SW (иначе регистрация появляется
   только по событию установки).
 - `src/injected/host-eval.js` — общий протокол «исполнить код в мире страницы через хост»
@@ -62,9 +80,13 @@ github.com/violentmonkey/violentmonkey + патч в рабочем дереве
 
 Проверено пробой в WebView2 157: `chrome.scripting` есть, `registerContentScripts` работает,
 `world:'USER_SCRIPT'` не поддерживается (только ISOLATED/MAIN), `eval`/`new Function` в
-изолированном мире и в SW заблокированы CSP. Отсюда единственное ограничение форка:
-`@inject-into content` и аварийный уход в него на страницах со строгим CSP недоступны —
-Chrome отдаёт код в изолированный мир только через `chrome.userScripts`.
+изолированном мире и в SW заблокированы CSP. Поэтому `chrome.userScripts` в WebView2 не нужен:
+изоляцию для `@inject-into content` даёт **свой изолированный мир хоста** `lb-realm`
+(`src/userscript_realm.js`, CDP `Page.addScriptToEvaluateOnNewDocument {worldName}`), в котором
+контент-скрипт сам исполняет код строкой. Ограничения этого решения, его остаточный риск и
+признак «мир недоступен» описаны в `plans/isolated-userscript-realm.plan.md` §3.5 и в
+`docs/STATUS.md` (строки 2, 6, 16). Если мир не поднялся, скрипт уходит в мир страницы — терять
+скрипт нельзя.
 
 ### Мост хоста: зачем и как (не удалять)
 
@@ -99,11 +121,14 @@ Chrome 128+ заворачивает контент-скрипт в CSP изол
 (почему `@inject-into content` без `chrome.userScripts` не изолировать, почему спаривание MCP
 после перезапуска требует подтверждения, батчинг инъекций).
 
-Сами изменения форка лежат здесь же патчем: `patches/violentmonkey-host-eval.patch`
-(применяется `git am` к чистому апстриму). У форка нет своего репозитория с remote — единственный
-remote это апстримный проект Violentmonkey, — поэтому патч хранится в этом репозитории, чтобы
-правки не жили только на одной машине. Собранный zip (`assets/violentmonkey.zip`) тоже в репозитории,
-так что exe собирается без отдельного checkout форка.
+Сами изменения форка лежат здесь же патчем: `patches/violentmonkey-host-eval.patch` —
+это `git format-patch` от базового коммита апстрима (трейлер `base-commit: 2c2efb2…`, 12 писем,
+только коммиты форка), поэтому он применяется командой `git am` к чистому клону на этом коммите;
+`git apply` тоже работает. У форка **есть** свой remote (`mine` = `MKSO4KA/violentmonkey`, рабочая
+ветка локально `master`, на remote `host-eval`), но патч всё равно хранится в этом репозитории:
+по нему CI (job `extension`) собирает расширение из исходников и сверяет артефакт. Собранный zip
+(`assets/violentmonkey.zip`) тоже в репозитории, так что exe собирается без отдельного checkout
+форка. Проверка артефакта: `make vm-check`.
 
 Заодно в этом патче — изолированный мир хоста для `@inject-into content` (см.
 `plans/isolated-userscript-realm.plan.md`): хост ставит в каждый документ мир `lb-realm`
@@ -124,7 +149,8 @@ remote это апстримный проект Violentmonkey, — поэтом�
   `https://violentmonkey.github.io/mcp_connect?port=<порт>&token=<токен>` — расширение
   перехватывает этот URL и показывает окно подтверждения.
 - После подтверждения расширение подключается на `ws://127.0.0.1:<порт>/ws` (это порт MCP, см.
-  выше; отдельный листенер моста на 29527 — только страховка) и шлёт
+  выше; отдельный листенер моста на `vm-port.txt` поднимается только при включённой службе MCP и
+  страхует лишь занятый порт MCP) и шлёт
   `{"type":"hello","protocol":1,"token":"...","client":{"name":"Violentmonkey","version":"..."},"tools":[...]}`.
 - Мост отвечает `{"type":"ready"}`, после чего шлёт `{"type":"call","id":N,"tool":"...","params":{...}}`,
   расширение отвечает `{"type":"result","id":N,"ok":true,"data":...}` или
@@ -156,7 +182,8 @@ remote это апстримный проект Violentmonkey, — поэтом�
    должен, но не проверено). Запасной вариант: открывать через `execute_js` на любой странице
    либо поднимать прокси-страницу.
 3. **Мост**: Настройки → Violentmonkey → «Открыть подключение» → подтвердить в открывшейся
-   вкладке Violentmonkey → в настройках появляется «Violentmonkey подключён».
+   вкладке Violentmonkey (это нужно **один раз**: дальше подключение восстанавливается само) →
+   в настройках появляется «Violentmonkey подключён».
    Если нет — сверить порт/токен (лог: «Violentmonkey bridge listening on …»), убедиться,
    что версия VM ≥ 2.50 (агент-протокол появился там).
 4. **MCP→vm_***: включить MCP в настройках, подключить клиента (Claude и т.п.) к `mcp-url.txt`,
@@ -168,8 +195,14 @@ remote это апстримный проект Violentmonkey, — поэтом�
 ## Известные ограничения
 
 - `execute_js`/`screenshot` в MCP работают только с живой вкладкой (не выгруженной).
-- Инструменты `vm_*` требуют, чтобы Violentmonkey сам подключился к мосту — это делает
-  пользователь один раз. Автоспаривания нет (у Violentmonkey окно подтверждения).
+- Инструменты `vm_*` требуют, чтобы Violentmonkey был спарен с мостом. Подтверждение нужно **один
+  раз**: подтверждённое подключение пишется в хранилище расширения (`rememberConnection`, один ключ
+  `mcp`), и после перезапуска расширение подключается само — `restoreSavedConnection` делает раунд
+  из 10 попыток по 1 с, при неудаче оставляет одноразовый будильник `mcp-restore:<шаг>` с лестницей
+  1 → 5 → 15 → 60 минут, а `runtime.onStartup`/`onInstalled` начинают новый раунд. Тесты:
+  `test/background/mcp-restore.test.js`. Живой прогон «перезапустил браузер → подключилось» не
+  делался — подтверждение только по тестам и строкам `vm bridge: … paired` в логе.
+- `@noinactiveframes` в форке не реализован (мета-ключ просто игнорируется); `@noframes` работает.
 - `installed_extensions` маппит folder→id; кнопка «Панель» ищет id→folder обратным проходом.
 - Сборка exe возможна только на Windows/Actions (Slint+winit+WebView2).
 - В Termux `cargo test` работает; `vm_bridge` оставлен без `#[cfg(windows)]` ради тестов.
@@ -179,6 +212,8 @@ remote это апстримный проект Violentmonkey, — поэтом�
 ```sh
 cargo test                # Termux: 111 тестов, должно быть зелёным
 make vm                   # пересобрать форк Violentmonkey в assets/violentmonkey.zip
+make vm-check             # проверить, что zip собран из этого репозитория (build-id + маркеры)
+make js-test              # node --test tools/tests — канал мира без браузера (6 кейсов)
 node tools/cdp-wake.js    # разбудить service worker расширения (для отладки)
 node tools/cdp-eval.js <подстрока-url> <файл-с-выражением>   # выполнить JS в SW расширения
 gh workflow run build.yml --repo MKSO4KA/LiteBrowser --ref russian-vm   # запустить сборку exe

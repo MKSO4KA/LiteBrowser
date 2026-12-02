@@ -1,5 +1,13 @@
 # Инвестигация: Violentmonkey "Allow User Scripts" в LiteBrowser
 
+> **Исторический документ.** Черновик раскопок от **2026-11-30**. Это не описание текущего
+> состояния: актуальные статусы и выводы перенесены в `docs/STATUS.md`. Ниже сохранены гипотезы,
+> которые **не подтвердились** (например, `ICoreWebView2Profile7::SetPreference` для
+> `extensions.settings.<id>.user_scripts_enabled`, правка `Preferences` до старта, автоклик по
+> `chrome://extensions`) — включать `chrome.userScripts` в WebView2 так и не удалось, и форк
+> работает без него. Упоминаний `.tmp-chromium/` и `.tmp-probe` в репозитории больше нет: выкачанные
+> исходники Chromium не хранятся, проверочные скрипты лежат в `tools/probes/`.
+
 ## Проблема
 Violentmonkey 2.50.0 установлен, в манифесте есть разрешение `userScripts`, но в рантайме `chrome.userScripts` недоступен (`hasUserScripts: false`). Появляется баннер: *"Please enable 'Allow User Scripts' in details for Violentmonkey in chrome://extensions and reload the tab"*. Без этого API MCP-мост не работает — `vm_scripts_list` и остальные `vm_*` инструменты возвращают таймаут.
 

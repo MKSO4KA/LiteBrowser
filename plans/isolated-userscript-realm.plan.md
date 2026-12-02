@@ -1,7 +1,10 @@
 # Изолированный мир для юзерскриптов (CDP) — план
 
-Статус: **хост-часть сделана и проверена** (2026-12-01, живой WebView2 157); осталось подключить
-форк Violentmonkey — см. «0. Статус реализации» ниже.
+Статус: **хост и форк сделаны** (замеры 2026-12-01 на живом WebView2 157; форк подключён,
+проверен тестами 2026-12-02 — сводка в `docs/STATUS.md`). После замеров канал укреплён: обработчик
+мира запечатывает `lb-realm-eval` (`stopImmediatePropagation`), id запроса одноразовый, ответы
+остаются видимыми странице — см. §3.5 «Поправка после аудита». Скрипты проверок переехали из
+`.tmp-probe/` в `tools/probes/` и запускаются вручную.
 Заменяет собой пункт 2 из `FUTURE_WORK.md` («`@inject-into content` — изоляции нет»).
 
 ## 0. Статус реализации (обновляется)
@@ -15,7 +18,7 @@
   `Page.enable` + `Page.addScriptToEvaluateOnNewDocument {source, worldName: "lb-realm"}` через
   `CallDevToolsProtocolMethod`, с логированием ответа (`cdp <метод> ok: …`) — по этой строке
   видно, принял ли движок вызов.
-- Прогон `.tmp-probe/iso-realm-live.js` на запущенном браузере: мир есть (`lb-realm`), `eval` в
+- Прогон `tools/probes/iso-realm-live.js` на запущенном браузере: мир есть (`lb-realm`), `eval` в
   нём работает (`15`), страница его переменных не видит, ping отвечает синхронно, токен выдаётся
   один раз (второй `hello` → `null`), `eval` с токеном вернул `42`, без токена — `denied:"token"`,
   и код злоумышленника в мир не попал; `throw` вернулся как `"boom"`.
@@ -105,9 +108,9 @@
    Поэтому `GetWrappedCode` — штатный фолбэк, а не отладочный костыль: если в нагрузке кода нет,
    контент-скрипт спрашивает его у фона.
 
-Повторить проверку: `.tmp-probe/realm-probe.user.js` (ставится обычной установкой по URL),
-`node .tmp-probe/contexts.js github.com` (контексты мира и страницы),
-`node .tmp-probe/watch-console.js github.com` (консоль обоих миров).
+Повторить проверку: `tools/probes/realm-probe.user.js` (ставится обычной установкой по URL),
+`node tools/probes/contexts.js github.com` (контексты мира и страницы),
+`node tools/probes/watch-console.js github.com` (консоль обоих миров).
 
 
 ## 1. Что предлагается
@@ -126,7 +129,7 @@
 
 Стенд: запущенный LiteBrowser, CDP-порт из
 `%LOCALAPPDATA%\LiteBrowser\webview2\EBWebView\DevToolsActivePort`. Скрипты проверки лежат в
-`.tmp-probe/iso-*.js` (`iso-cdp.js`, `iso-realm.js`, `iso-csp-proof.js`, `iso-frames.js`,
+`tools/probes/iso-*.js` (`iso-cdp.js`, `iso-realm.js`, `iso-csp-proof.js`, `iso-frames.js`,
 `iso-oopif.js`). Тестовые страницы: `github.com` (строгий CSP), локальная страница с двумя
 кросс-оригин iframe.
 
@@ -265,7 +268,7 @@ DevTools-порт.
 
 Итог: `src/userscript_realm.js` вшит через `include_str!` и ставится из `WebView::attach`; протокол
 сделан с одной поправкой к замыслу — токен выдаётся событием `lb-realm-token` в ответ на `hello`
-и только один раз (почему именно так — раздел 3.5). Прогон `.tmp-probe/iso-realm-live.js`
+и только один раз (почему именно так — раздел 3.5). Прогон `tools/probes/iso-realm-live.js`
 подтверждает все пункты на живом браузере.
 
 - Новый `src/userscript_realm.js` (вшивается `include_str!`, как `page_bridge.js`), протокол:
@@ -278,7 +281,7 @@ DevTools-порт.
   с логом при ошибке. Никакого `Runtime.enable` и никакой маршрутизации по фреймам.
 - Проверка: в мире расширения на любой странице
   `window.dispatchEvent(new CustomEvent('lb-realm-ping'))` → приходит `pong`;
-  `node .tmp-probe/iso-realm.js` уже показывает ожидаемое поведение (пункт 6).
+  `node tools/probes/iso-realm.js` уже показывает ожидаемое поведение (пункт 6).
 
 ### Этап 2. `@inject-into content` в изолированном мире (ядро, 2–3 дня)
 
@@ -344,7 +347,7 @@ DevTools-порт.
 В форке для этого не потребовалось **ни одной** правки: контент-скрипт и так работает во всех
 фреймах (`allFrames`), а порядок обеспечивает пауза таргета.
 
-Проверка (`.tmp-probe/frames-check.js`, `Frames probe` из `target/probe-site/frames-probe.user.js`):
+Проверка (`tools/probes/frames-check.js`, `Frames probe` из `target/probe-site/frames-probe.user.js`):
 метки `gm-ok:top`, `gm-ok:frame:/frames-child.html` и `gm-ok:frame:/` (на `example.com`) — во всех
 трёх документах скрипт исполнился в мире (`host: object`), а собственный мир каждого документа
 маркера не видит (`host: undefined`), `GM_info`/`GM_setValue` работают.
@@ -426,13 +429,13 @@ Fork (`E:\violentmonkey`, патч в `patches/violentmonkey-host-eval.patch` �
 
 ```
 # мир существует в документе (два контекста с нужными именами)
-node tools/cdp-eval.js <url-подстрока> .tmp-probe/expr-контексты.js   # Runtime.executionContextCreated
+node tools/cdp-eval.js <url-подстрока> tools/probes/expr-контексты.js   # Runtime.executionContextCreated
 # эхо-проверка мира снаружи
-node .tmp-probe/iso-realm.js
+node tools/probes/iso-realm.js
 # настоящий контент-скрипт против мироздания CSP (контроль, что ограничение на месте)
-node .tmp-probe/iso-csp-proof.js
+node tools/probes/iso-csp-proof.js
 # подфреймы/сессии
-node .tmp-probe/iso-frames.js && node .tmp-probe/iso-oopif.js
+node tools/probes/iso-frames.js && node tools/probes/iso-oopif.js
 ```
 
 В exe после этапа 2: поставить скрипт с `@inject-into content`, у которого `@run-at document-start`,

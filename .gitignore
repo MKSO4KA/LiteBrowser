@@ -1,5 +1,8 @@
 /target
-/docs
+# Rustdoc output lives here, but the project's own status page does not: `docs/STATUS.md` is the
+# single source of truth about what works, so it is tracked while the generated contents stay out.
+/docs/*
+!/docs/STATUS.md
 
 # Scratch of a probe run: logs, throwaway CDP expressions, one-off scripts. The probes themselves
 # live in tools/probes and are tracked — only what a single run produced stays out of git.
