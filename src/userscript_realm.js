@@ -14,6 +14,13 @@
 // script can fire the same events. The token is issued once, on `document_start`, before any page
 // script exists, and every request must carry it. Without it the realm refuses (see
 // plans/isolated-userscript-realm.plan.md, "Почему канал нужен токен").
+//
+// Why the token never reaches the page: listeners run in registration order, and this world's
+// listeners are installed by the host before the document has any script of its own, so
+// `stopImmediatePropagation` here keeps every later page listener from seeing an event's detail —
+// including the `auth` that every request carries. Ordering, not timing, is what makes that hold
+// for `document-end` and `document-idle` scripts too. Only the answers stay page-visible, and they
+// carry a request id the page can learn only after that request is already over.
 (() => {
   // The host installs this once per webview; a second install on the same document must not stack
   // listeners, and must not be able to reset the token.
@@ -34,6 +41,14 @@
   let token = null;
   /** The request being run, so a throw is reported with the answer instead of the console. */
   let running = null;
+  /** Request ids already under way or answered: a repeat of one must not run code a second time. */
+  const answered = new Set();
+
+  /** Keeps a page's later listeners from ever seeing this event's detail. */
+  const seal = (evt) => {
+    evt.stopImmediatePropagation();
+    evt.preventDefault();
+  };
 
   const reply = (token, error, value) => {
     const detail = { token, error: error || null };
@@ -56,19 +71,24 @@
 
   // The extension asks whether a realm exists; answering before dispatch returns makes that a
   // synchronous check, so it never has to wait for a task.
-  window.addEventListener(PING, () => {
+  window.addEventListener(PING, (evt) => {
+    seal(evt);
     window.dispatchEvent(new CustomEvent(PONG, { detail: { kind: 'isolated' } }));
   }, true);
 
   // The handshake, answered at most once: the extension runs at document_start, so a page script
   // cannot be listening yet, and a later caller only learns that the token is gone.
-  const onHello = () => {
+  const onHello = (evt) => {
+    seal(evt);
     window.removeEventListener(HELLO, onHello, true);
     window.dispatchEvent(new CustomEvent(TOKEN, { detail: { kind: 'isolated', token } }));
   };
   window.addEventListener(HELLO, onHello, true);
 
   window.addEventListener(REQUEST, (evt) => {
+    // Sealed before anything is read: the detail carries `auth`, and a page listener that ran after
+    // this one would be able to reuse it. Everything below stays invisible to the document.
+    seal(evt);
     const detail = evt ? evt.detail : null;
     if (!detail || typeof detail.code !== 'string') return;
     const { auth } = detail;
@@ -83,6 +103,13 @@
       return;
     }
     const request = detail.token;
+    if (typeof request !== 'string' || answered.has(request)) {
+      // A repeated id would run the same code twice, and the page can only learn an id once its
+      // request is over, so a repeat is either a bug or a replay.
+      window.dispatchEvent(new CustomEvent(DENIED, { detail: { token: request, reason: 'replay' } }));
+      return;
+    }
+    answered.add(request);
     running = { token: request, error: null };
     let value;
     try {

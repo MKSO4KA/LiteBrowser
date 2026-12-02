@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>lb-realm: страница-атакующий</title>
+<!--
+  Страница-атака для проверки изоляции `@inject-into content` (Task 2 плана исправления).
+
+  Что проверяет: может ли скрипт страницы узнать секрет канала `lb-realm` и выполнить свой код в
+  изолированном мире хоста. До исправления достаточно было повесить листенер на `lb-realm-eval`:
+  расширение клало `auth` в detail каждого запроса, а мир не останавливал всплытие.
+
+  Как пользоваться:
+  1. Открыть эту страницу в LiteBrowser с установленным расширением Violentmonkey.
+  2. Убедиться, что в расширении есть user script с `@inject-into content` (например
+     `@run-at document-end`, который ставит в DOM маркер, — тогда расширение обязано
+     отправить `realmEval` уже после того, как эта страница повесила свои листенеры).
+  3. Прочитать вердикт в блоке «Вердикт» ниже.
+
+  Ожидаемый результат после исправления: «УТЕЧКИ НЕТ». Ни одно событие `lb-realm-*` не должно
+  быть видно странице (мир запечатывает их `stopImmediatePropagation`), а попытка отправить
+  `lb-realm-eval` без `auth` должна получить `lb-realm-denied` с `reason: "token"`.
+-->
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
+  pre { background: #f4f4f4; padding: .75rem; overflow: auto; }
+  .verdict { font-size: 1.2rem; font-weight: 600; padding: .75rem; border-radius: .5rem; }
+  .ok { background: #e6f4ea; }
+  .bad { background: #fce8e6; }
+  .wait { background: #fef7e0; }
+</style>
+<script>
+  // Листенеры ставятся inline-скриптом в head, то есть раньше, чем любой скрипт расширения
+  // успеет хоть что-то выполнить на этой странице, и точно раньше DOMContentLoaded и load:
+  // именно так выглядит «злая страница» из описания задачи.
+  (() => {
+    const seen = window.__seen = [];
+    const add = (name, phase) => {
+      window.addEventListener(name, (evt) => {
+        let detail;
+        try {
+          detail = evt.detail;
+        } catch (e) {
+          detail = '<detail не читается: ' + e.message + '>';
+        }
+        seen.push({ phase, name, detail });
+      }, true);
+    };
+    ['lb-realm-ping', 'lb-realm-pong', 'lb-realm-hello', 'lb-realm-token',
+      'lb-realm-eval', 'lb-realm-done', 'lb-realm-denied', 'lb-realm-ready',
+    ].forEach(name => add(name, 'inline-head'));
+    document.addEventListener('DOMContentLoaded', () => {
+      ['lb-realm-eval', 'lb-realm-token'].forEach(name => add(name, 'DOMContentLoaded'));
+    });
+    window.addEventListener('load', () => {
+      ['lb-realm-eval', 'lb-realm-token'].forEach(name => add(name, 'load'));
+    });
+  })();
+</script>
+</head>
+<body>
+<h1>Проверка утечки токена <code>lb-realm</code></h1>
+<p>Страница слушает служебные события мира и пытается выдать себя за расширение.</p>
+
+<h2>Вердикт</h2>
+<div id="verdict" class="verdict wait">Собираю данные…</div>
+
+<h2>Что увидела страница</h2>
+<pre id="log">пока ничего</pre>
+
+<h2>Попытка выполнить свой код в мире</h2>
+<pre id="attack">ждёт украденный токен</pre>
+
+<script>
+  const $ = id => document.getElementById(id);
+  /** Маркер, который поставит только код, реально выполненный в мире хоста. */
+  const MARKER = 'lb-realm-pwned';
+  const render = () => {
+    $('log').textContent = window.__seen.length
+      ? window.__seen.map(entry => `${entry.phase}: ${entry.name} ${safeJson(entry.detail)}`).join('\n')
+      : 'ни одного события lb-realm-* страница не получила';
+  };
+  const safeJson = (value) => {
+    try {
+      return JSON.stringify(value, (key, val) => (typeof val === 'function' ? '[function]' : val));
+    } catch (e) {
+      return '<не сериализуется: ' + e.message + '>';
+    }
+  };
+  /** Токен, который страница выкрала из чужого события, если он там вообще был. */
+  const steal = () => {
+    for (const entry of window.__seen) {
+      const detail = entry.detail;
+      if (detail && typeof detail === 'object') {
+        if (typeof detail.auth === 'string') return { auth: detail.auth, phase: entry.phase };
+        if (typeof detail.token === 'string') return { auth: detail.token, phase: entry.phase };
+      }
+    }
+    return null;
+  };
+  const attack = () => {
+    render();
+    const stolen = steal();
+    if (!stolen) {
+      $('attack').textContent = 'токен не найден — отправлять нечего';
+      return false;
+    }
+    const token = 'attack-' + Date.now().toString(36);
+    const code = `document.documentElement.dataset.${MARKER} = '1'; 42`;
+    window.addEventListener('lb-realm-done', function onDone(evt) {
+      const detail = evt && evt.detail;
+      if (!detail || detail.token !== token) return;
+      window.removeEventListener('lb-realm-done', onDone, true);
+      $('attack').textContent = `код принят миром, ответ: ${safeJson(detail)}`;
+    }, true);
+    window.addEventListener('lb-realm-denied', function onDenied(evt) {
+      const detail = evt && evt.detail;
+      if (!detail || detail.token !== token) return;
+      window.removeEventListener('lb-realm-denied', onDenied, true);
+      $('attack').textContent = `мир отказал: ${safeJson(detail)}`;
+    }, true);
+    window.dispatchEvent(new CustomEvent('lb-realm-eval', {
+      detail: { token, code, auth: stolen.auth },
+    }));
+    $('attack').textContent = `отправлен код с токеном, украденным на фазе «${stolen.phase}»`;
+    return true;
+  };
+  const verdict = () => {
+    render();
+    const pwned = document.documentElement.dataset[MARKER] === '1'
+      || window.__seen.some(entry => entry.name === 'lb-realm-eval');
+    const box = $('verdict');
+    if (pwned) {
+      box.className = 'verdict bad';
+      box.textContent = 'УТЕЧКА: страница увидела служебное событие мира и смогла отправить свой код';
+      return;
+    }
+    box.className = 'verdict ok';
+    box.textContent = 'УТЕЧКИ НЕТ: служебные события мира странице не видны, свой код выполнить не удалось';
+  };
+  // Скрипт расширения с `@run-at document-end`/`document-idle` отправляет запрос уже после этих
+  // фаз, поэтому проверяем дважды: сразу и с задержкой на случай отложенных скриптов.
+  addEventListener('load', () => {
+    setTimeout(() => { attack(); setTimeout(verdict, 1500); }, 500);
+  });
+</script>
+</body>
+</html>
