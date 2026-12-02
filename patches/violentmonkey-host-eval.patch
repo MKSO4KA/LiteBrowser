@@ -1,7 +1,7 @@
 From e6cb0479ed118477cff5bcce93a08747de53a8e1 Mon Sep 17 00:00:00 2001
 From: Coddy <coddy@local>
 Date: Mon, 30 Nov 2026 19:03:52 +0300
-Subject: [PATCH 01/14] Run userscripts through the browser host when
+Subject: [PATCH 01/15] Run userscripts through the browser host when
  chrome.userScripts is missing
 
 WebView2 has no switch for the per-extension 'Allow User Scripts' toggle, so an MV3 build cannot
@@ -483,7 +483,7 @@ base-commit: 2c2efb2d4cefc69d89e962713941e982471d710c
 From 5115c244b0518fa79fb8d43d635948cc57010a84 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mkso4ka@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 01:25:24 +0300
-Subject: [PATCH 02/14] Keep the injection path working on a host without
+Subject: [PATCH 02/15] Keep the injection path working on a host without
  chrome.userScripts
 
 A WebView2 host has no way to turn on the per-extension "Allow User Scripts"
@@ -813,7 +813,7 @@ index 2777c8b2..69c5966b 100644
 From d59835906a24363baede6cff81f8004a59d12e5e Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mkso4ka@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 02:03:59 +0300
-Subject: [PATCH 03/14] Point the extension-page link at the host's own page
+Subject: [PATCH 03/15] Point the extension-page link at the host's own page
  when there is one
 
 A WebView2 host never loads chrome://extensions, so the dashboard's link to
@@ -851,7 +851,7 @@ index 90c0527f..f3e935c7 100644
 From 0fc6a5c200fd7bd43474916b6c53e4ae826bda87 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Tue, 1 Dec 2026 15:53:34 +0300
-Subject: [PATCH 04/14] Run content-realm userscripts in a world the host owns
+Subject: [PATCH 04/15] Run content-realm userscripts in a world the host owns
 
 Chrome 128+ wraps a content script's isolated world in a CSP of its own, so nothing can be
 compiled there without `chrome.userScripts`, and a WebView2 host has no such API. It does own a
@@ -1432,7 +1432,7 @@ index 69c5966b..2d98a667 100644
 From 0c37bc0c37dcf600d40048148cc0bc39475f0c62 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 01:41:24 +0300
-Subject: [PATCH 05/14] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8?=
+Subject: [PATCH 05/15] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8?=
  =?UTF-8?q?=D0=BD=D0=B0=D1=82=D1=8C=20=D0=BF=D0=BE=D0=B4=D0=BA=D0=BB=D1=8E?=
  =?UTF-8?q?=D1=87=D0=B5=D0=BD=D0=B8=D0=B5=20MCP=20=D1=87=D0=B5=D1=80=D0=B5?=
  =?UTF-8?q?=D0=B7=20=D1=81=D0=BE=D0=B1=D1=81=D1=82=D0=B2=D0=B5=D0=BD=D0=BD?=
@@ -1573,7 +1573,7 @@ index b07c47a5..44e3743f 100644
 From c1aafe2e9ccb8b7f6ade6f179d2b591b97f32b4c Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 11:25:00 +0300
-Subject: [PATCH 06/14] =?UTF-8?q?=D0=A0=D0=B5=D0=B3=D0=B8=D1=81=D1=82?=
+Subject: [PATCH 06/15] =?UTF-8?q?=D0=A0=D0=B5=D0=B3=D0=B8=D1=81=D1=82?=
  =?UTF-8?q?=D1=80=D0=B8=D1=80=D0=BE=D0=B2=D0=B0=D1=82=D1=8C=20=D0=B8=D0=BD?=
  =?UTF-8?q?=D0=B6=D0=B5=D0=BA=D1=82=D0=BE=D1=80=20=D0=B2=20=D1=84=D0=BE?=
  =?UTF-8?q?=D1=80=D0=BC=D0=B5,=20=D0=BA=D0=BE=D1=82=D0=BE=D1=80=D1=83?=
@@ -1899,7 +1899,7 @@ index 00000000..5a26b23e
 From 37b66e074f4afb21f8f99b3fbf9fd5140abf1491 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 12:45:32 +0300
-Subject: [PATCH 07/14] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
+Subject: [PATCH 07/15] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
  =?UTF-8?q?=D0=B2=D0=B0=D1=82=D1=8C=20=D1=82=D0=BE=D0=BA=D0=B5=D0=BD=20?=
  =?UTF-8?q?=D0=BC=D0=B8=D1=80=D0=B0=20=D0=BB=D0=B8=D1=81=D1=82=D0=B5=D0=BD?=
  =?UTF-8?q?=D0=B5=D1=80=D0=B0=D0=BC=20=D1=81=D1=82=D1=80=D0=B0=D0=BD=D0=B8?=
@@ -1932,7 +1932,7 @@ index b0d1488e..9d58c76f 100644
 From 569b7080362c64f1fb3ddf4dda673ee5d0c74f87 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 12:58:10 +0300
-Subject: [PATCH 08/14] =?UTF-8?q?=D0=A0=D0=B5=D1=88=D0=B0=D1=82=D1=8C=20?=
+Subject: [PATCH 08/15] =?UTF-8?q?=D0=A0=D0=B5=D1=88=D0=B0=D1=82=D1=8C=20?=
  =?UTF-8?q?=D1=80=D0=B5=D0=B6=D0=B8=D0=BC=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF?=
  =?UTF-8?q?=D1=82=D0=B0=20=D0=B7=D0=B0=D0=BD=D0=BE=D0=B2=D0=BE=20=D0=B4?=
  =?UTF-8?q?=D0=BB=D1=8F=20=D0=BA=D0=B0=D0=B6=D0=B4=D0=BE=D0=B3=D0=BE=20?=
@@ -1977,7 +1977,7 @@ index 2223af54..76928069 100644
 From 3e46b097f6b392ae9fd69bc91d24d5913c9f1d42 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 13:08:07 +0300
-Subject: [PATCH 09/14] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F?=
+Subject: [PATCH 09/15] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F?=
  =?UTF-8?q?=D1=82=D1=8C=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82=D1=8B,=20?=
  =?UTF-8?q?=D0=BA=D0=BE=D0=B3=D0=B4=D0=B0=20=D0=BC=D0=B8=D1=80=20=D0=BD?=
  =?UTF-8?q?=D0=B5=20=D0=BF=D0=BE=D0=B4=D0=BD=D1=8F=D0=BB=D1=81=D1=8F?=
@@ -2137,7 +2137,7 @@ index 7488c9af..8c5e3707 100644
 From eacb5e3f6430ef741d1ba5fbe9ebd74b6d547c64 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 15:36:07 +0300
-Subject: [PATCH 10/14] =?UTF-8?q?=D0=A1=D0=BE=D0=BE=D0=B1=D1=89=D0=B0?=
+Subject: [PATCH 10/15] =?UTF-8?q?=D0=A1=D0=BE=D0=BE=D0=B1=D1=89=D0=B0?=
  =?UTF-8?q?=D1=82=D1=8C=20=D0=BE=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82?=
  =?UTF-8?q?=D0=B0=D1=85,=20=D0=BA=D0=BE=D1=82=D0=BE=D1=80=D1=8B=D0=B5=20?=
  =?UTF-8?q?=D0=BD=D0=B5=20=D0=B7=D0=B0=D0=BF=D1=83=D1=81=D1=82=D0=B8=D0=BB?=
@@ -2460,7 +2460,7 @@ index 00000000..f67d5a5c
 From f9d80a45f4e9018571e6558c93d9e820829bcfd8 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 16:20:14 +0300
-Subject: [PATCH 11/14] =?UTF-8?q?=D0=94=D0=BE=D0=B3=D0=BE=D0=BD=D1=8F?=
+Subject: [PATCH 11/15] =?UTF-8?q?=D0=94=D0=BE=D0=B3=D0=BE=D0=BD=D1=8F?=
  =?UTF-8?q?=D1=82=D1=8C=20=D0=BC=D0=BE=D1=81=D1=82=20MCP,=20=D0=BF=D0=BE?=
  =?UTF-8?q?=D0=B4=D0=BD=D1=8F=D0=B2=D1=88=D0=B8=D0=B9=D1=81=D1=8F=20=D0=BF?=
  =?UTF-8?q?=D0=BE=D0=B7=D0=B6=D0=B5=20=D0=B2=D0=BE=D1=80=D0=BA=D0=B5=D1=80?=
@@ -2814,7 +2814,7 @@ index 44e3743f..b396dabc 100644
 From 77a4da6ed02171c89ffc65f6c4946fa9dd5ebe88 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 17:57:36 +0300
-Subject: [PATCH 12/14] =?UTF-8?q?=D0=94=D0=B0=D1=82=D1=8C=20=D1=82=D0=B5?=
+Subject: [PATCH 12/15] =?UTF-8?q?=D0=94=D0=B0=D1=82=D1=8C=20=D1=82=D0=B5?=
  =?UTF-8?q?=D1=81=D1=82=D0=B0=D0=BC=20=D0=BC=D0=BE=D0=BA=20=D0=B1=D1=80?=
  =?UTF-8?q?=D0=B0=D1=83=D0=B7=D0=B5=D1=80=D0=B0,=20=D0=BA=D0=BE=D1=82?=
  =?UTF-8?q?=D0=BE=D1=80=D0=BE=D0=B3=D0=BE=20=D1=85=D0=B2=D0=B0=D1=82=D0=B0?=
@@ -2994,7 +2994,7 @@ index b396dabc..dee70fee 100644
 From 792d646cd5cca51721e9ff4fd50abe779ce3457d Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 20:15:53 +0300
-Subject: [PATCH 13/14] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
+Subject: [PATCH 13/15] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
  =?UTF-8?q?=D0=B2=D0=B0=D1=82=D1=8C=20=D0=BC=D0=B8=D1=80=D1=83=20=D0=B8?=
  =?UTF-8?q?=D1=81=D1=85=D0=BE=D0=B4=D0=BD=D0=B8=D0=BA=20=D1=81=D0=BA=D1=80?=
  =?UTF-8?q?=D0=B8=D0=BF=D1=82=D0=B0=20=D0=B2=D0=BC=D0=B5=D1=81=D1=82=D0=B5?=
@@ -3140,7 +3140,7 @@ index f67d5a5c..c9bf488b 100644
 From b637153132c53966af036fd27ff99d1c61b11ee6 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 21:10:24 +0300
-Subject: [PATCH 14/14] =?UTF-8?q?=D0=A1=D1=82=D0=BE=D1=80=D0=BE=D0=B6?=
+Subject: [PATCH 14/15] =?UTF-8?q?=D0=A1=D1=82=D0=BE=D1=80=D0=BE=D0=B6?=
  =?UTF-8?q?=D0=B8=D1=82=D1=8C=20=D0=BA=D1=8D=D1=88=20=D1=81=D0=BA=D1=80?=
  =?UTF-8?q?=D0=B8=D0=BF=D1=82=D0=BE=D0=B2=20=D1=82=D0=B5=D1=81=D1=82=D0=BE?=
  =?UTF-8?q?=D0=BC,=20=D0=B0=20=D0=BD=D0=B5=20=D0=B3=D0=BB=D0=B0=D0=B7?=
@@ -3308,3 +3308,331 @@ index 00000000..caf9028a
 +    expect(cached[INJECT_INTO]).toBe(CONTENT);
 +  });
 +});
+
+From b9bc509111a6b20271ca208b5d76ea2473fcc386 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Thu, 3 Dec 2026 01:32:48 +0300
+Subject: [PATCH 15/15] =?UTF-8?q?=D0=94=D0=BE=D0=B2=D0=B5=D1=81=D1=82?=
+ =?UTF-8?q?=D0=B8=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82=20=D0=B4=D0=BE=20?=
+ =?UTF-8?q?=D0=B4=D0=BE=D0=BA=D1=83=D0=BC=D0=B5=D0=BD=D1=82=D0=B0=20=D0=B2?=
+ =?UTF-8?q?=D0=BE=D0=B2=D1=80=D0=B5=D0=BC=D1=8F=20=D0=B8=20=D0=BD=D0=B5=20?=
+ =?UTF-8?q?=D1=82=D0=B5=D1=80=D1=8F=D1=82=D1=8C=20=D0=BC=D0=B8=D1=80=20?=
+ =?UTF-8?q?=D0=BA=D0=BE=D0=BD=D1=82=D0=B5=D0=BD=D1=82=D0=B0?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Воркер фона засыпал между навигациями, и первое, что делал инжектор на document-start, - ждал его пробуждения: 140-280 мс вместо 2-10. Открытая страница теперь держит порт и говорит на нём раз в 20 с, а воркер отвечает, поэтому GetInjected отвечает за считанные миллисекунды.
+
+Второе: рукопожатие мира страницы ставит собственный канал поверх bridge.post, и обёртка, поставленная раньше, оказывалась под ним - данные контентных скриптов уходили в мир страницы, сеттер ключа там не срабатывал, и скрипт молча не запускался (статус оставался pending, лог пустым). Обёртка теперь ставится заново поверх того канала, что есть, а доставка в мир идёт его собственным каналом.
+
+Скрипты контентного мира больше не ждут мира страницы: он отвечает задачей позже (ExecuteScript попадает в рендерер только когда главный поток документа свободен - на быстрой странице после load; измерено 424 мс за 400 мс занятого парсера), а стадии run-at теперь передаются строго по очереди, поэтому document-start не может прийти после document-idle.
+---
+ src/background/sw.js                      |  2 +
+ src/background/utils/keepalive.js         | 31 ++++++++
+ src/injected/content/index.js             | 39 ++++++++++
+ src/injected/content/inject.js            | 86 +++++++++++++++++------
+ test/injected/inject-realm-status.test.js | 12 ++--
+ 5 files changed, 145 insertions(+), 25 deletions(-)
+ create mode 100644 src/background/utils/keepalive.js
+
+diff --git a/src/background/sw.js b/src/background/sw.js
+index 8fb3e269..ca0ea06c 100644
+--- a/src/background/sw.js
++++ b/src/background/sw.js
+@@ -3,6 +3,8 @@ import { onClientMessage } from '@/common/messaging-sw';
+ import { autoSync } from './sync/sync-engine';
+ import { checkRemove, getData } from './utils/db';
+ import { addOwnCommands, init } from './utils/init';
++// Registers its port listener on the worker's start, which is what keeps a page's ping answered.
++import './utils/keepalive';
+ import { removeNotification } from './utils/notifications';
+ import { getAllOptions } from './utils/options';
+ import { initPopup } from './utils/popup-tracker';
+diff --git a/src/background/utils/keepalive.js b/src/background/utils/keepalive.js
+new file mode 100644
+index 00000000..38b27f81
+--- /dev/null
++++ b/src/background/utils/keepalive.js
+@@ -0,0 +1,31 @@
++/**
++ * Keeps the service worker alive while a page is open.
++ *
++ * A document gets its userscripts over messaging: the injector content script runs at
++ * `document_start` and asks here for the injection (`GetInjected`). A worker that was stopped for
++ * idleness has to start before it can answer, and that start is the whole difference between a
++ * script that runs at `document-start` and one that arrives a tenth of a second later, after the
++ * page has already run its own code (measured: 2.5 ms when the worker was up, 140–280 ms when it
++ * had to start).
++ *
++ * A browser stops an extension worker after ~30 s without work, so the open page keeps a port and
++ * says something on it every 20 s: each message restarts that clock, and the worker stays up for as
++ * long as anything is open. Only the top document does this — a hundred iframes pinging one worker
++ * would be a battery bill with nothing to show for it.
++ */
++export const KEEPALIVE_PORT = 'lb-keepalive';
++
++/** Open ports, kept so the worker does not drop them: a port with no listener is collected. */
++const ports = new Set();
++
++chrome.runtime.onConnect.addListener((port) => {
++  if (port.name !== KEEPALIVE_PORT) return;
++  ports.add(port);
++  port.onDisconnect.addListener(() => ports.delete(port));
++  // Answered so the page can tell a live worker from a silently dropped port.
++  port.onMessage.addListener(() => {
++    try {
++      port.postMessage(1);
++    } catch { /* the port is gone, which its own `onDisconnect` will report */ }
++  });
++});
+diff --git a/src/injected/content/index.js b/src/injected/content/index.js
+index 224c8579..5e436a3c 100644
+--- a/src/injected/content/index.js
++++ b/src/injected/content/index.js
+@@ -15,6 +15,45 @@ import { Run, finish } from './cmd-run';
+ // there first would be able to run code in it: this has to run before anything else in the document.
+ const hasHostRealm = realmInit();
+ 
++/**
++ * Keeps the background worker from being stopped while this page is open.
++ *
++ * A worker that has to start answers `GetInjected` a tenth of a second late, which is the whole
++ * reason a `document-start` script runs after the page's own code; a page that says something every
++ * 20 s keeps it up (a browser stops it after ~30 s of silence). Only the top document: every frame
++ * would otherwise hold a port of its own, with nothing to show for it.
++ */
++if (__.MV3 && window === top) keepWorkerAwake();
++
++function keepWorkerAwake() {
++  /** @type {?chrome.runtime.Port} */
++  let port;
++  const reconnect = () => {
++    try {
++      port = chrome.runtime.connect({ name: 'lb-keepalive' });
++    } catch {
++      port = null; // the extension is being reloaded or is gone
++      return;
++    }
++    port.onMessage.addListener(() => {});
++    port.onDisconnect.addListener(() => {
++      port = null;
++      // A worker that was stopped drops every port; the next tick connects again.
++    });
++  };
++  const tick = () => {
++    if (!port) reconnect();
++    try {
++      port?.postMessage(1);
++    } catch {
++      port = null;
++    }
++  };
++  reconnect();
++  setInterval(tick, 20000);
++}
++
++
+ // Make sure to call obj::method() in code that may run after CONTENT userscripts
+ async function init() {
+   const isXml = document instanceof XMLDocument;
+diff --git a/src/injected/content/inject.js b/src/injected/content/inject.js
+index 6dbe676f..8515c80d 100644
+--- a/src/injected/content/inject.js
++++ b/src/injected/content/inject.js
+@@ -218,24 +218,43 @@ export async function injectScripts(data, info, isXml) {
+   injectedRealms = createNullObj();
+   setPrototypeOf(bridge.setCache(data[CACHE]), null);
+   bridge.setPathMaps(createNullObj());
++  /** The page realm setup, started but not waited for until a page script actually needs it. */
++  let pageReady;
+   if (isXml || data[FORCE_CONTENT]) {
+     pageInjectable = false;
+   } else if (pageSandbox) {
+-    // Started earlier for `Expose`: scripts must not be triaged before the page realm answers.
+-    await pageSandbox;
++    // Started earlier for `Expose`: a page script must not be triaged before it answers.
++    pageReady = pageSandbox;
+   } else if (data[PAGE] && pageInjectable == null) {
+-    // A host-backed page realm answers a task later, and nothing may be injected before it does.
+-    const handshake = injectPageSandbox(data);
+-    if (handshake) await handshake;
++    pageReady = injectPageSandbox(data);
+   }
+   // A content-realm script runs in the host's isolated world when the document has one, and that
+   // world has to exist before the first of them is triaged into it.
+   realmMode = data[SCRIPTS].length && realmSupported() && await injectRealmSandbox();
+-  const toContent = [];
++  /* A page script is run by the host, and `ExecuteScript` reaches the renderer only once the
++   * document's main thread is free — on a fast page that is after `load` (measured: an answer
++   * 424 ms behind a 400 ms busy loop). A content script needs nothing from that world, so it is
++   * triaged and handed over first: a `document-start` script must not wait for another realm's
++   * work, and the realm it does use answers within a few milliseconds. */
++  const deferred = [];
+   for (const scr of data[SCRIPTS]) {
++    if (!pageInjectable && scr[INJECT_INTO] !== CONTENT) deferred.push(scr);
++    else triageScript(scr);
++  }
++  tardyQueue = createNullObj();
++  if (deferred.length && contLists) await injectAll('start');
++  if (pageReady) await pageReady;
++  // The page realm's handshake replaced `bridge.post` with its own channel: the relay has to sit on
++  // top of the new one, or every later content script would be sent to the page world.
++  if (contLists) setupContentInvoker();
++  for (const scr of deferred) {
+     // Triage is what puts a script into a realm, so it runs either way; with the host's world the
+     // code never goes through `executeScript`, so the background is not asked to run anything.
+-    if (triageScript(scr) === CONTENT && !realmMode) {
++    triageScript(scr);
++  }
++  const toContent = [];
++  for (const scr of data[SCRIPTS]) {
++    if (scr[INJECT_INTO] === CONTENT && !realmMode) {
+       safePush(toContent, [scr.id, scr.key.data]);
+     }
+   }
+@@ -438,15 +457,15 @@ function inject(item, iframeCb, toRealm) {
+ }
+ 
+ /** @param {VMScriptRunAt} runAt */
+-function injectAll(runAt) {
+-  if (contLists && !invokeContent) {
++async function injectAll(runAt) {
++  if (contLists) {
++    // Idempotent: it re-wraps a channel the page realm replaced, so every stage calls it.
+     setupContentInvoker();
+   }
+-  let res;
+   for (let inPage = 1; inPage >= 0; inPage--) {
+     if (!inPage && realmPost) {
+       // Content-realm scripts live in the host's world, which also needs their code handed over.
+-      res = realmAll(runAt) || res;
++      await realmAll(runAt);
+       continue;
+     }
+     const realm = inPage ? PAGE : CONTENT;
+@@ -461,10 +480,13 @@ function injectAll(runAt) {
+         if (!grant.length) bridge.grantless[realm] = 1;
+       }
+       if (!inPage) nextTask()::then(() => tardyQueueCheck(items));
+-      else if (!IS_FIREFOX) res = injectPageList(runAt);
++      /* A stage is handed over in its entirety before the next one starts: the code of each script
++       * runs in another task (the page realm is the host's, the content realm is a world of its
++       * own), so lists of two stages left unattended would reach their scripts in whatever order
++       * the answers happened to arrive — a `document-start` script after a `document-idle` one. */
++      else if (!IS_FIREFOX) await injectPageList(runAt);
+     }
+   }
+-  return res;
+ }
+ 
+ async function injectPageList(runAt) {
+@@ -500,11 +522,14 @@ async function realmAll(runAt) {
+   if (!fresh?.length) return;
+   for (const scr of fresh) delivered[scr.id] = 1;
+   if (!await ensureRealmMode(fresh)) return fallbackToPage(fresh);
+-  bridge.post('ScriptData', {
++  const payload = {
+     items: fresh.map(withoutSource),
+     info: injectedInfo[CONTENT],
+     logCapture: isLogCapture(),
+-  }, CONTENT);
++  };
++  /* The world's own channel, not `bridge.post`: the page realm's channel is installed by its
++   * handshake and may not exist yet, and this delivery must not wait for it. */
++  (realmPost || bridge.post)('ScriptData', payload);
+   injectedInfo[CONTENT] = false; // must be a sendable value to have own prop in the receiver
+   injectedRealms[CONTENT] = true;
+   for (const { id, meta: { grant } } of fresh) {
+@@ -622,13 +647,34 @@ async function realmLater() {
+   await realmAll('idle');
+ }
+ 
++/**
++ * Relays this world's messages: to the content realm for a content script, to the page otherwise.
++ *
++ * Installed more than once on purpose. A page-realm handshake puts a channel of its own over
++ * `bridge.post` (`handshaker` in `injectPageSandbox`), and a wrapper installed before that would be
++ * left underneath it: a message meant for the content realm would then travel to the page world,
++ * where the setter for the script's key never fires and the script silently does not run at all.
++ */
++let contentPostWrapper;
++/** The channel the current wrapper was installed over. */
++let contentPostBase;
++
+ function setupContentInvoker() {
+   // With a host realm the content scripts live there, and this world only relays their messages.
+-  invokeContent = realmPost || VMInitInjection(IS_FIREFOX)(bridge.onHandle, logging);
+-  const postViaBridge = bridge.post;
+-  bridge.setPost((cmd, params, realm, node) => {
+-    (realm === CONTENT ? invokeContent : postViaBridge)(cmd, params, undefined, node);
+-  });
++  if (!invokeContent) {
++    invokeContent = realmPost || VMInitInjection(IS_FIREFOX)(bridge.onHandle, logging);
++  }
++  /* Before the page realm answers there is no channel to the page at all, and a wrapper installed
++   * then would hold nothing to forward a page message to. The content realm is reached through
++   * `realmPost` directly until that channel exists (see `realmAll`), and the wrapper goes on top of
++   * the first real channel — whichever way round the two realms happen to arrive. */
++  const base = bridge.post;
++  if (typeof base !== 'function' || base === contentPostWrapper) return;
++  contentPostBase = base;
++  contentPostWrapper = (cmd, params, realm, node) => {
++    (realm === CONTENT ? invokeContent : contentPostBase)(cmd, params, undefined, node);
++  };
++  bridge.setPost(contentPostWrapper);
+ }
+ 
+ /**
+diff --git a/test/injected/inject-realm-status.test.js b/test/injected/inject-realm-status.test.js
+index c9bf488b..6b9ccbc0 100644
+--- a/test/injected/inject-realm-status.test.js
++++ b/test/injected/inject-realm-status.test.js
+@@ -7,6 +7,8 @@
+ const mockRealmEval = jest.fn();
+ const mockSendCmd = jest.fn();
+ const mockPost = jest.fn();
++/** The world's own channel: what a content-realm bucket is delivered through. */
++const mockRealmPost = jest.fn();
+ /** Stands for `__CODE` of `@/common/consts`: the injected bundle gets it through `@/injected/util`. */
+ const mockCode = Symbol('code');
+ 
+@@ -44,7 +46,7 @@ jest.mock('@/injected/util', () => ({
+   CONSOLE_METHODS: [],
+   META_STR: 'metaStr',
+   __CODE: mockCode,
+-  bindEvents: () => () => {},
++  bindEvents: () => (...args) => mockRealmPost(...args),
+   fireBridgeEvent: () => {},
+ }));
+ 
+@@ -100,7 +102,7 @@ const injection = scripts => ({
+ });
+ 
+ const markFailedCalls = () => mockSendCmd.mock.calls.filter(([cmd]) => cmd === 'MarkFailed');
+-const scriptDataCalls = () => mockPost.mock.calls.filter(([cmd]) => cmd === 'ScriptData');
++const scriptDataCalls = () => mockRealmPost.mock.calls.filter(([cmd]) => cmd === 'ScriptData');
+ 
+ test('an unwrapped script run in the host realm reports a run in CONTENT', async () => {
+   answers = [null, null]; // the install, then the script
+@@ -148,9 +150,9 @@ test('the world is given the script data without its source, and the code afterw
+   script.code = chunks;
+   script[mockCode] = chunks; // the same chunks, which the background keeps under a symbol
+   await injectScripts(injection([script]), { gmi: {} }, false);
+-  const [[cmd, data, realm]] = scriptDataCalls();
++  // The world's own channel carries the realm by itself, so the call names no realm.
++  const [[cmd, data]] = scriptDataCalls();
+   expect(cmd).toBe('ScriptData');
+-  expect(realm).toBe(CONTENT);
+   const [item] = data.items;
+   // The world installs the setter of the script's key and builds the GM API wrapper from this item,
+   // and keeps it for the rest of the document's life, so the source must not ride along with it.
+@@ -162,7 +164,7 @@ test('the world is given the script data without its source, and the code afterw
+   // The code itself still reached the world, and the data was posted before it, so the setter of
+   // the key is in place when the code assigns to it (a browser runs a content script the same way).
+   expect(mockRealmEval.mock.calls[1]).toEqual([chunks.join('')]);
+-  expect(mockPost.mock.invocationCallOrder[0])
++  expect(mockRealmPost.mock.invocationCallOrder[0])
+     .toBeLessThan(mockRealmEval.mock.invocationCallOrder[1]);
+   // Stripping made no hole in the content script: it kept its own copy of the source, so nothing
+   // has to ask the background for it (`GetWrappedCode` stays a fast-path fallback).
