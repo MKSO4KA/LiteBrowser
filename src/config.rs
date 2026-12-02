@@ -114,6 +114,10 @@ impl Config {
             self.search_url = Config::default().search_url;
         }
         self.mcp_host = match self.mcp_host.trim().parse::<std::net::IpAddr>() {
+            // The extension reaches the host at `127.0.0.1` only (`HOST` in its `mcp.js`), so a
+            // listener on `::1` is one nothing can pair with. A setting that silently breaks
+            // pairing is worse than one that keeps this machine on the address both ends know.
+            Ok(std::net::IpAddr::V6(ip)) if ip.is_loopback() => Config::default().mcp_host,
             Ok(ip) => ip.to_string(),
             Err(_) => Config::default().mcp_host,
         };
@@ -177,7 +181,8 @@ mod tests {
         // Anything that is not an IP falls back to this machine only, never to every interface.
         let host = |h: &str| Config { mcp_host: h.into(), ..Config::default() }.sanitized().mcp_host;
         assert_eq!(host(" 0.0.0.0 "), "0.0.0.0");
-        assert_eq!(host("::1"), "::1");
+        // The extension only knows `127.0.0.1`, so a loopback IPv6 listener would pair with nobody.
+        assert_eq!(host("::1"), "127.0.0.1");
         assert_eq!(host("example.com"), "127.0.0.1");
         assert_eq!(host(""), "127.0.0.1");
     }

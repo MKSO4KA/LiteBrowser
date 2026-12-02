@@ -46,6 +46,9 @@ Windows. Обычного Chrome/Edge с тумблером «Allow User Scripts
 | 15 | Fallback на `chrome.scripting` | `works` | `тесты` Task 1 + `код` (`registerInjectorInScripting`); наличие `chrome.scripting` в WebView2 157 подтверждено пробой | `registerContentScripts` берёт пути строками; ошибка `chrome.scripting` больше не маскируется подсказкой про тумблер |
 | 16 | Fallback при сбое мира (`lb-realm` умер) | `works` | `тесты`: `test/injected/inject-realm-status.test.js` (кейс «мёртвый мир → page») + `код` (Task 4/5: `fallbackToPage`, `isRealmGone`) | на живом WebView2 не проверялось; отказ мира отличается от падения скрипта по двум текстам ошибок из `host-eval.js` — контракт не закреплён тестом |
 | 17 | Кэш скриптов между документами (нет мутации при триаже) | `works` | `код`: Task 3 — на границе инъекции каждый скрипт получает копию (`{ ...script, [META_STR]: script[META_STR].slice() }`) | автоматического регрессионного теста нет: импорт `preinject-prepare.js` тянет почти весь фон (см. `FUTURE_WORK.md`). Сценарий «документ без мира → документ с миром» живьём не мерился |
+| 18 | `about:blank`, `srcdoc`, sandboxed-фрейм | `unverified` | `код`: мост ставится хостом в каждый документ (`page_bridge.js`), мир — `Page.addScriptToEvaluateOnNewDocument` | живьём не мерилось; у пустого/песочного документа нет своего URL, поэтому `@match` может не дать ни одного скрипта — это поведение страницы, а не потеря |
+| 19 | MCP на IPv6 (`::1`) | `partial` | `код`: расширение ходит только на `127.0.0.1` (`HOST` в `mcp.js`); `Config::sanitized()` сводит loopback-IPv6 к `127.0.0.1` (Task 10) | настроить `mcp_host = "::1"` нельзя: значение подменяется на `127.0.0.1`, чтобы спаривание не ломалось молча. Внешние адреса по-прежнему за пользователем |
+| 20 | Ошибка при двух одновременных `hostEval`/`realmEval` | `works` | `тесты`: `tools/tests/page-bridge.test.mjs` (6/6) и `userscript-realm.test.mjs` (8/8) | карта `token -> state` вместо одного слота: ошибка привязывается к запросу, только когда он один, иначе уходит в консоль. Живьём не проверялось |
 
 ## Что это значит на практике
 
@@ -69,8 +72,8 @@ Windows. Обычного Chrome/Edge с тумблером «Allow User Scripts
 ## Как проверить руками (то, что автоматизировать не удалось)
 
 ```sh
-# канал изолированного мира без браузера (в CI — job js-tests)
-node --test tools/tests/userscript-realm.test.mjs
+# канал изолированного мира и мост страницы без браузера (в CI — job js-tests)
+node --test tools/tests/userscript-realm.test.mjs tools/tests/page-bridge.test.mjs
 
 # артефакт расширения собран из этого репозитория
 node tools/check-violentmonkey-zip.mjs assets/violentmonkey.zip

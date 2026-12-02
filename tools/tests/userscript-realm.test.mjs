@@ -14,10 +14,10 @@ import { createWindow, ShimEvent } from './dom-shim.mjs';
 const SOURCE = readFileSync(new URL('../../src/userscript_realm.js', import.meta.url), 'utf8');
 
 /** Runs the world's script in a fresh window, the way the host bootstraps it at `document_start`. */
-function installRealm(win) {
-  // The file is an IIFE over `window`, `CustomEvent`, `crypto` and an evaluator; nothing else.
-  new Function('window', 'CustomEvent', 'crypto', 'eval', SOURCE)(
-    win, ShimEvent, globalThis.crypto, eval,
+function installRealm(win, console = globalThis.console) {
+  // The file is an IIFE over `window`, `CustomEvent`, `crypto`, an evaluator and the console.
+  new Function('window', 'CustomEvent', 'crypto', 'eval', 'console', SOURCE)(
+    win, ShimEvent, globalThis.crypto, eval, console,
   );
 }
 
@@ -126,4 +126,44 @@ test('the same request id cannot run code twice', async () => {
   assert.equal((await denied).reason, 'replay');
   assert.equal(globalThis.__lbCount, 1);
   delete globalThis.__lbCount;
+});
+
+test('an error raised while one request runs is answered with that request', async () => {
+  const win = createWindow();
+  const logs = [];
+  installRealm(win, { error: (...args) => logs.push(args.join(' ')) });
+  const token = await handshake(win);
+  // The code runs in the realm's global scope, so this is how it can make the world raise an error
+  // synchronously: a listener the code fired throws, which lands in `window.onerror`.
+  globalThis.__lbRaise = message => win.dispatchEvent(Object.assign(new ShimEvent('error'), {
+    message, filename: 'page.js', lineno: 2, colno: 5,
+  }));
+  const done = nextDetail(win, 'lb-realm-done');
+  win.dispatchEvent(new ShimEvent('lb-realm-eval', {
+    detail: { token: 'r5', code: "globalThis.__lbRaise('during')", auth: token },
+  }));
+  const answer = await done;
+  delete globalThis.__lbRaise;
+  assert.equal(answer.error, 'during (page.js:2:5)');
+  assert.deepEqual(logs, [], 'one request was under way, so the error is unambiguous');
+});
+
+test('a stray error is answered to nobody, not to the next request', async () => {
+  const win = createWindow();
+  const logs = [];
+  installRealm(win, { error: (...args) => logs.push(args.join(' ')) });
+  const token = await handshake(win);
+  // Nothing runs now, so the error belongs to no request: dropping it silently would hide a real
+  // failure, and keeping it would put it into the answer of whatever comes next.
+  win.dispatchEvent(Object.assign(new ShimEvent('error'), {
+    message: 'stray', filename: 'page.js', lineno: 7, colno: 1,
+  }));
+  const done = nextDetail(win, 'lb-realm-done');
+  win.dispatchEvent(new ShimEvent('lb-realm-eval', {
+    detail: { token: 'r6', code: '1', auth: token },
+  }));
+  const answer = await done;
+  assert.equal(answer.error, null, 'the stray error must not become this answer');
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /stray/);
 });

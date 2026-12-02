@@ -25,8 +25,21 @@
   const REQUEST = 'lb-host-eval';
   const RESPONSE = 'lb-host-eval-done';
 
-  /** The request being relayed, so an uncaught error inside it is reported with the reply. */
-  let running = null;
+  /**
+   * Requests the host is still working on, by token, so an uncaught error inside one of them is
+   * reported with that one's reply.
+   *
+   * One variable was not enough: the host evaluates each code string in its own task, so two
+   * requests can be in flight at once, and with a single slot the error raised by the first was
+   * answered with the second one's result.
+   */
+  const pending = new Map();
+  /**
+   * How long an unanswered request is kept. The extension gives up on an answer after 5 s
+   * (`hostEval` in the fork's `src/injected/host-eval.js`); an entry nothing will ever answer must
+   * not stay in the map, so this outlives that timeout and then drops it.
+   */
+  const FORGET_AFTER = 15000;
 
   const describe = (err) => {
     if (!err) return null;
@@ -34,8 +47,20 @@
     return `${err.message}${where}`;
   };
 
+  /**
+   * Attaches an uncaught error to the request it belongs to, and only when that is unambiguous.
+   *
+   * Nothing in the event says which request a page error came from. With exactly one request under
+   * way it is that one; with none or several, a guess would put the wrong text in someone's answer,
+   * which is worse than no text at all, so the error goes to the console instead.
+   */
   const noteError = (err) => {
-    if (running && !running.error) running.error = err;
+    if (pending.size !== 1) {
+      console.error('lb-host-eval: an uncaught error outside a single request:', describe(err));
+      return;
+    }
+    const [state] = pending.values();
+    if (!state.error) state.error = err;
   };
 
   // A code string is run as a whole script, so a throw lands here rather than in the reply.
@@ -51,8 +76,11 @@
   wv.addEventListener('message', (evt) => {
     const msg = evt ? evt.data : null;
     if (!msg || msg.lb !== 'eval-done') return;
-    const mine = running && running.token === msg.token ? running : null;
-    if (mine) running = null;
+    const mine = pending.get(msg.token) || null;
+    if (mine) {
+      clearTimeout(mine.timer);
+      pending.delete(msg.token);
+    }
     reply(msg.token, msg.error || describe(mine && mine.error), msg.value);
   });
 
@@ -69,11 +97,15 @@
   window.addEventListener(REQUEST, (evt) => {
     const detail = evt ? evt.detail : null;
     if (!detail || typeof detail.code !== 'string') return;
-    running = { token: detail.token, error: null };
+    const state = { token: detail.token, error: null, timer: 0 };
+    // Registered before the host is asked, so an error raised while it runs has somewhere to go.
+    pending.set(state.token, state);
+    state.timer = setTimeout(() => pending.delete(state.token), FORGET_AFTER);
     try {
       wv.postMessage(JSON.stringify({ lb: 'eval', token: detail.token, code: detail.code }));
     } catch (e) {
-      running = null;
+      clearTimeout(state.timer);
+      pending.delete(state.token);
       reply(detail.token, String((e && e.message) || e));
     }
   }, true);

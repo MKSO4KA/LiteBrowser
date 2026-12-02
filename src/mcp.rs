@@ -7,7 +7,7 @@
 //! The HTTP side lives on its own thread; every tool call is handed to the UI thread through
 //! `dispatch`, because WebView2 may only be touched there.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 
@@ -74,12 +74,8 @@ fn handle_connection(
     dispatch: &Dispatcher,
     on_upgrade: Option<&WsSink>,
 ) {
-    let mut reader = BufReader::new(match stream.try_clone() {
-        Ok(s) => s,
-        Err(_) => return,
-    });
     let mut out = stream;
-    let Some(request) = read_request(&mut reader) else {
+    let Some(request) = read_request(&mut out) else {
         let _ = write_response(&mut out, 400, "application/json", b"{}");
         return;
     };
@@ -131,22 +127,50 @@ struct Request {
     ws_key: Option<String>,
 }
 
-fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
-    let mut start = String::new();
-    reader.read_line(&mut start).ok()?;
-    let mut parts = start.split_whitespace();
+/// The largest HTTP head this endpoint will read; a request that needs more is not one of its own.
+const MAX_HEAD: usize = 64 * 1024;
+
+/// Reads the request line and headers out of `stream`, and stops exactly at the blank line after
+/// them — not one byte past it.
+///
+/// `BufReader` was the obvious way to do this and the wrong one: it reads ahead into its own buffer,
+/// so bytes the client sent after the head sat in that buffer and nowhere else. For an ordinary
+/// POST that costs nothing, but the request may be a WebSocket upgrade, whose socket is handed
+/// over to [`crate::vm_bridge::attach`] as a raw `TcpStream` — the read-ahead would disappear with
+/// the discarded reader, taking the extension's first frames with it.
+///
+/// Whether those bytes can exist before the answer goes out: RFC 6455 has the client wait for the
+/// `101` and any browser WebSocket does, so the extension cannot be the one that sends them, and
+/// the loss was not reproducible against it. Reading only up to the blank line removes the question
+/// altogether, at the price of one `read` per byte of a few hundred bytes once per connection.
+fn read_head(stream: &mut TcpStream) -> Option<String> {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while head.len() < MAX_HEAD {
+        match stream.read(&mut byte) {
+            Ok(1) => head.push(byte[0]),
+            Ok(_) => return None, // the peer closed before the head was complete
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+        if head.ends_with(b"\r\n\r\n") {
+            return String::from_utf8(head).ok();
+        }
+    }
+    None
+}
+
+fn read_request(stream: &mut TcpStream) -> Option<Request> {
+    let head = read_head(stream)?;
+    let mut lines = head.split("\r\n");
+    let mut parts = lines.next()?.split_whitespace();
     let method = parts.next()?.to_string();
     let path = parts.next()?.to_string();
 
     let mut content_length = 0usize;
     let mut upgrade = None;
     let mut ws_key = None;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
-            break;
-        }
-        let line = line.trim_end();
+    for line in lines {
         if line.is_empty() {
             break;
         }
@@ -163,7 +187,7 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
     }
     let mut body = vec![0u8; content_length.min(16 * 1024 * 1024)];
     if !body.is_empty() {
-        reader.read_exact(&mut body).ok()?;
+        stream.read_exact(&mut body).ok()?;
     }
     Some(Request {
         method,
@@ -621,6 +645,30 @@ mod tests {
         assert_eq!(load_or_create_token(&file), replaced);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_websocket_handshake_leaves_later_bytes_on_the_socket() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut client = TcpStream::connect(addr).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let head = "GET /mcp HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n\
+                    Connection: Upgrade\r\nSec-WebSocket-Key: abc\r\n\r\n";
+        client.write_all(head.as_bytes()).unwrap();
+        // A client that does not wait for the `101` before it speaks: its first frames travel with
+        // the head. Reading them into a buffer here would lose them when the socket is handed over.
+        client.write_all(b"\x81\x05hello").unwrap();
+
+        let request = read_request(&mut server).expect("the head is read");
+        assert_eq!(request.method, "GET");
+        assert_eq!(request.upgrade.as_deref(), Some("websocket"));
+        assert_eq!(request.ws_key.as_deref(), Some("abc"));
+        assert_eq!(request.body, "", "an upgrade carries no body");
+
+        let mut rest = [0u8; 7];
+        server.read_exact(&mut rest).unwrap();
+        assert_eq!(&rest, b"\x81\x05hello", "the frames after the head stay on the socket");
     }
 
     #[test]

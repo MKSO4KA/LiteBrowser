@@ -162,14 +162,52 @@ pub fn call(tool: &str, params: Value) -> Result<Value, String> {
 
 /// Cuts the extension's connection (the settings page's "Отключить"). The extension reconnects
 /// on its own only through a new pairing link, so this is the off switch.
+///
+/// It really ends the connection, and that is the deliberate choice over "forget the client here":
+/// dropping the slot alone left the extension on the other end believing it was still paired — it
+/// kept its state `open` and every call died on this side, which is the worst of both. A `Close`
+/// frame makes the loss visible on both ends: the extension reports `closed`, drops its saved
+/// pairing and stops treating the connection as live.
 pub fn disconnect() {
-    if let Some(shared) = SHARED.get() {
+    let Some(shared) = SHARED.get() else { return };
+    let told = cut(shared);
+    crate::logging::write_line(
+        crate::logging::Level::Info,
+        file!(),
+        line!(),
+        if told {
+            "vm bridge: closing the extension's connection on request"
+        } else {
+            "vm bridge: nothing to disconnect, the extension is not connected"
+        },
+    );
+}
+
+/// The bookkeeping of [`disconnect`], split out so a test can drive it with its own `Shared`.
+///
+/// The client slot goes, every waiting call learns why, and the extension is asked to close.
+/// Returns whether there was a connection to end.
+fn cut(shared: &Arc<Mutex<Shared>>) -> bool {
+    let client = {
         let mut s = shared.lock().unwrap();
-        s.client = None;
+        let client = s.client.take();
         for (_, tx) in s.replies.drain() {
             let _ = tx.send(Err("Violentmonkey отключён".to_string()));
         }
-    }
+        client
+    };
+    let Some(client) = client else { return false };
+    // Queued rather than written here: the connection's own thread is the only one that puts frames
+    // on the socket. It writes this one and then leaves — a close frame is answered by any browser
+    // WebSocket, so the thread ends the way it does for a socket the extension closed itself, and
+    // `cleanup` there takes the socket down with it.
+    client
+        .tx
+        .send(Message::Close(Some(tungstenite::protocol::CloseFrame {
+            code: tungstenite::protocol::frame::coding::CloseCode::Normal,
+            reason: "disconnected by the browser".into(),
+        })))
+        .is_ok()
 }
 
 /// Whether an extension is currently connected to the bridge.
@@ -390,6 +428,35 @@ mod tests {
         let (out, _rx) = mpsc::channel();
         assert!(handle_text(&shared, "not json at all", &out));
         assert!(handle_text(&shared, r#"{"type":"who-knows"}"#, &out));
+    }
+
+    #[test]
+    fn disconnect_closes_the_socket_and_tells_the_waiting_call() {
+        let shared = setup("t");
+        let (tx, rx) = mpsc::channel();
+        shared.lock().unwrap().client = Some(Client {
+            tx: tx.clone(),
+            thread: std::thread::current().id(),
+            tools: vec![],
+            info: "Violentmonkey 2.50.0".into(),
+        });
+        let (rtx, rrx) = mpsc::channel();
+        shared.lock().unwrap().replies.insert(3, rtx);
+
+        assert!(cut(&shared), "there was a connection to end");
+        // The close frame goes on the queue of the connection's own thread, which is what writes
+        // it out: that is how the extension learns the connection is over.
+        let Ok(Message::Close(Some(frame))) = rx.recv_timeout(Duration::from_secs(1)) else {
+            panic!("no close frame reached the connection's queue");
+        };
+        assert_eq!(frame.code, tungstenite::protocol::frame::coding::CloseCode::Normal);
+        assert_eq!(
+            rrx.recv_timeout(Duration::from_secs(1)).unwrap().unwrap_err(),
+            "Violentmonkey отключён",
+        );
+        assert!(shared.lock().unwrap().client.is_none());
+        // A second press has nothing left to close.
+        assert!(!cut(&shared));
     }
 }
 

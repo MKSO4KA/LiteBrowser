@@ -39,8 +39,15 @@
   const geval = eval;
   /** The one secret this realm shares with the extension; null until the handshake. */
   let token = null;
-  /** The request being run, so a throw is reported with the answer instead of the console. */
-  let running = null;
+  /**
+   * Requests under way, by id, so a throw is reported with the answer of the request it belongs to.
+   *
+   * The code string itself is evaluated synchronously, so at most one entry is live at a time; a
+   * task that the code left behind (a timer, a promise) runs between requests, when the map is
+   * empty. The map exists for the answers to stay apart anyway: a single slot made the reply of
+   * one request depend on which request happened to be in it.
+   */
+  const pending = new Map();
   /** Request ids already under way or answered: a repeat of one must not run code a second time. */
   const answered = new Set();
 
@@ -64,10 +71,24 @@
 
   // A code string is run as a whole script, so a throw lands here rather than in the reply.
   window.addEventListener('error', (evt) => {
-    if (running && !running.error) {
-      running.error = `${evt.message} (${evt.filename}:${evt.lineno}:${evt.colno})`;
-    }
+    noteError(`${evt.message} (${evt.filename}:${evt.lineno}:${evt.colno})`);
   }, true);
+
+  /**
+   * Attaches an uncaught error to the request it belongs to, and only when that is unambiguous.
+   *
+   * Nothing in the event says which request an error came from. With exactly one request under way
+   * it is that one; with none, or several, a guess would put the wrong text in someone's answer,
+   * which is worse than no text at all, so the error goes to the console instead.
+   */
+  function noteError(message) {
+    if (pending.size !== 1) {
+      console.error('lb-realm: an uncaught error outside a single request:', message);
+      return;
+    }
+    const [state] = pending.values();
+    if (!state.error) state.error = message;
+  }
 
   // The extension asks whether a realm exists; answering before dispatch returns makes that a
   // synchronous check, so it never has to wait for a task. Nothing secret travels here, and sealing
@@ -111,19 +132,20 @@
       return;
     }
     answered.add(request);
-    running = { token: request, error: null };
+    const state = { token: request, error: null };
+    pending.set(request, state);
     let value;
+    let thrown = null;
     try {
       // A name at the end of the code is what devtools shows for it, as for a real script.
       value = geval(detail.sourceURL ? `${detail.code}\n//# sourceURL=${detail.sourceURL}` : detail.code);
     } catch (e) {
-      running = null;
-      reply(request, String((e && e.message) || e), undefined);
-      return;
+      thrown = String((e && e.message) || e);
     }
-    const error = running && running.error;
-    running = null;
-    reply(request, error, value);
+    // Dropped before the answer is dispatched: a listener of `lb-realm-done` that throws must not
+    // be reported as this request's failure.
+    pending.delete(request);
+    reply(request, thrown || state.error, thrown ? undefined : value);
   }, true);
 
   // Minted after the listeners exist: a token is worthless if the realm cannot answer with it.
