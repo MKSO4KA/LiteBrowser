@@ -193,7 +193,7 @@ fn handle_text(shared: &Arc<Mutex<Shared>>, text: &str, outgoing: &mpsc::Sender<
                 })));
                 return false;
             }
-            let tools = msg.get("tools").and_then(Value::as_array).map(|a| {
+            let tools: Vec<String> = msg.get("tools").and_then(Value::as_array).map(|a| {
                 a.iter().filter_map(Value::as_str).map(str::to_string).collect()
             }).unwrap_or_default();
             let info = msg.get("client").and_then(|c| {
@@ -206,6 +206,14 @@ fn handle_text(shared: &Arc<Mutex<Shared>>, text: &str, outgoing: &mpsc::Sender<
             if let Ok(ready) = serde_json::to_string(&json!({ "type": "ready" })) {
                 let _ = outgoing.send(Message::text(ready));
             }
+            // The pairing is the one event a user has to be able to find in the log: a
+            // reconnection after a browser restart looks exactly like the first pairing.
+            crate::logging::write_line(
+                crate::logging::Level::Info,
+                file!(),
+                line!(),
+                &format!("vm bridge: {info} paired, {} tools", tools.len()),
+            );
             let mut s = shared.lock().unwrap();
             // A previous connection's slot dies with its thread; drop it so replies to the old
             // calls fail instead of hanging.
@@ -290,6 +298,13 @@ fn cleanup(shared: &Arc<Mutex<Shared>>, me: std::thread::ThreadId) {
     let mut s = shared.lock().unwrap();
     if s.client.as_ref().is_some_and(|c| c.thread == me) {
         s.client = None;
+        // Paired with the line `handle_text` writes, so a log reads as one connection and its end.
+        crate::logging::write_line(
+            crate::logging::Level::Info,
+            file!(),
+            line!(),
+            "vm bridge: the extension disconnected",
+        );
     }
     for (_, tx) in s.replies.drain() {
         let _ = tx.send(Err("Violentmonkey отключился".to_string()));
