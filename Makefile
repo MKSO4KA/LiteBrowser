@@ -37,6 +37,12 @@ vm-sh:
 vm-check:
 	node tools/check-violentmonkey-zip.mjs assets/violentmonkey.zip
 
+# The isolated world's protocol, tested without a browser: the realm and a hostile page are plain
+# DOM, so Node runs them (needs no dependencies and no build).
+.PHONY: js-test
+js-test:
+	node --test tools/tests/userscript-realm.test.mjs
+
 # Run the built executable
 .PHONY: run
 run: build

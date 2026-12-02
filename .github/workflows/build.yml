@@ -17,6 +17,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The isolated world's protocol against a hostile page: the realm is a plain IIFE over DOM
+  # events, so Node alone runs it. No pnpm, no Rust, no browser — and no excuses for a regression
+  # in the token handling to reach a release unnoticed.
+  js-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: World protocol tests
+        run: make js-test
+
   # The app embeds the Violentmonkey fork as assets/violentmonkey.zip, so the zip has to be a build
   # of the patch this repository carries — otherwise a rebuild of the fork never reaches the app.
   # The job does not clone the fork repository: it clones upstream Violentmonkey, checks out the
