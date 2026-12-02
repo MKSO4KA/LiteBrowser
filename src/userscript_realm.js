@@ -70,16 +70,17 @@
   }, true);
 
   // The extension asks whether a realm exists; answering before dispatch returns makes that a
-  // synchronous check, so it never has to wait for a task.
-  window.addEventListener(PING, (evt) => {
-    seal(evt);
+  // synchronous check, so it never has to wait for a task. Nothing secret travels here, and sealing
+  // would also keep the extension's own answer listener out (it registers after this one).
+  window.addEventListener(PING, () => {
     window.dispatchEvent(new CustomEvent(PONG, { detail: { kind: 'isolated' } }));
   }, true);
 
   // The handshake, answered at most once: the extension runs at document_start, so a page script
-  // cannot be listening yet, and a later caller only learns that the token is gone.
-  const onHello = (evt) => {
-    seal(evt);
+  // cannot be listening yet, and a later caller only learns that the token is gone. Deliberately
+  // not sealed: the token is handed over by this dispatch, and the extension's listener for it is
+  // registered after this handler, so sealing would lock out the only world that may have it.
+  const onHello = () => {
     window.removeEventListener(HELLO, onHello, true);
     window.dispatchEvent(new CustomEvent(TOKEN, { detail: { kind: 'isolated', token } }));
   };
