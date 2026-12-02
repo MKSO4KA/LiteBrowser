@@ -1,7 +1,7 @@
 From e6cb0479ed118477cff5bcce93a08747de53a8e1 Mon Sep 17 00:00:00 2001
 From: Coddy <coddy@local>
 Date: Mon, 30 Nov 2026 19:03:52 +0300
-Subject: [PATCH 01/13] Run userscripts through the browser host when
+Subject: [PATCH 01/14] Run userscripts through the browser host when
  chrome.userScripts is missing
 
 WebView2 has no switch for the per-extension 'Allow User Scripts' toggle, so an MV3 build cannot
@@ -479,14 +479,11 @@ index 36929718..2777c8b2 100644
      delete window[winKey];
 
 base-commit: 2c2efb2d4cefc69d89e962713941e982471d710c
--- 
-2.53.0.windows.1
-
 
 From 5115c244b0518fa79fb8d43d635948cc57010a84 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mkso4ka@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 01:25:24 +0300
-Subject: [PATCH 02/13] Keep the injection path working on a host without
+Subject: [PATCH 02/14] Keep the injection path working on a host without
  chrome.userScripts
 
 A WebView2 host has no way to turn on the per-extension "Allow User Scripts"
@@ -812,14 +809,11 @@ index 2777c8b2..69c5966b 100644
 +    logging.error(e);
 +  }
  }
--- 
-2.53.0.windows.1
-
 
 From d59835906a24363baede6cff81f8004a59d12e5e Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mkso4ka@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 02:03:59 +0300
-Subject: [PATCH 03/13] Point the extension-page link at the host's own page
+Subject: [PATCH 03/14] Point the extension-page link at the host's own page
  when there is one
 
 A WebView2 host never loads chrome://extensions, so the dashboard's link to
@@ -853,14 +847,11 @@ index 90c0527f..f3e935c7 100644
  
  /**
   * Chrome exposes `chrome.userScripts` only after the user turns on "Allow User Scripts" for this
--- 
-2.53.0.windows.1
-
 
 From 0fc6a5c200fd7bd43474916b6c53e4ae826bda87 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Tue, 1 Dec 2026 15:53:34 +0300
-Subject: [PATCH 04/13] Run content-realm userscripts in a world the host owns
+Subject: [PATCH 04/14] Run content-realm userscripts in a world the host owns
 
 Chrome 128+ wraps a content script's isolated world in a CSP of its own, so nothing can be
 compiled there without `chrome.userScripts`, and a WebView2 host has no such API. It does own a
@@ -1437,14 +1428,11 @@ index 69c5966b..2d98a667 100644
    } else {
      bridge.setMode(CONTENT);
      bridge.setPost((cmd, data, node) => invokeHost({ cmd, data, node }, CONTENT));
--- 
-2.53.0.windows.1
-
 
 From 0c37bc0c37dcf600d40048148cc0bc39475f0c62 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 01:41:24 +0300
-Subject: [PATCH 05/13] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8?=
+Subject: [PATCH 05/14] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8?=
  =?UTF-8?q?=D0=BD=D0=B0=D1=82=D1=8C=20=D0=BF=D0=BE=D0=B4=D0=BA=D0=BB=D1=8E?=
  =?UTF-8?q?=D1=87=D0=B5=D0=BD=D0=B8=D0=B5=20MCP=20=D1=87=D0=B5=D1=80=D0=B5?=
  =?UTF-8?q?=D0=B7=20=D1=81=D0=BE=D0=B1=D1=81=D1=82=D0=B2=D0=B5=D0=BD=D0=BD?=
@@ -1581,14 +1569,11 @@ index b07c47a5..44e3743f 100644
      },
    },
    extension: {
--- 
-2.53.0.windows.1
-
 
 From c1aafe2e9ccb8b7f6ade6f179d2b591b97f32b4c Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 11:25:00 +0300
-Subject: [PATCH 06/13] =?UTF-8?q?=D0=A0=D0=B5=D0=B3=D0=B8=D1=81=D1=82?=
+Subject: [PATCH 06/14] =?UTF-8?q?=D0=A0=D0=B5=D0=B3=D0=B8=D1=81=D1=82?=
  =?UTF-8?q?=D1=80=D0=B8=D1=80=D0=BE=D0=B2=D0=B0=D1=82=D1=8C=20=D0=B8=D0=BD?=
  =?UTF-8?q?=D0=B6=D0=B5=D0=BA=D1=82=D0=BE=D1=80=20=D0=B2=20=D1=84=D0=BE?=
  =?UTF-8?q?=D1=80=D0=BC=D0=B5,=20=D0=BA=D0=BE=D1=82=D0=BE=D1=80=D1=83?=
@@ -1910,14 +1895,11 @@ index 00000000..5a26b23e
 +    expect(err.message).toBe('No permission for hosts');
 +  });
 +});
--- 
-2.53.0.windows.1
-
 
 From 37b66e074f4afb21f8f99b3fbf9fd5140abf1491 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 12:45:32 +0300
-Subject: [PATCH 07/13] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
+Subject: [PATCH 07/14] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
  =?UTF-8?q?=D0=B2=D0=B0=D1=82=D1=8C=20=D1=82=D0=BE=D0=BA=D0=B5=D0=BD=20?=
  =?UTF-8?q?=D0=BC=D0=B8=D1=80=D0=B0=20=D0=BB=D0=B8=D1=81=D1=82=D0=B5=D0=BD?=
  =?UTF-8?q?=D0=B5=D1=80=D0=B0=D0=BC=20=D1=81=D1=82=D1=80=D0=B0=D0=BD=D0=B8?=
@@ -1946,14 +1928,11 @@ index b0d1488e..9d58c76f 100644
        detail: { __proto__: null, token, code, auth: realmToken },
      }));
    });
--- 
-2.53.0.windows.1
-
 
 From 569b7080362c64f1fb3ddf4dda673ee5d0c74f87 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 12:58:10 +0300
-Subject: [PATCH 08/13] =?UTF-8?q?=D0=A0=D0=B5=D1=88=D0=B0=D1=82=D1=8C=20?=
+Subject: [PATCH 08/14] =?UTF-8?q?=D0=A0=D0=B5=D1=88=D0=B0=D1=82=D1=8C=20?=
  =?UTF-8?q?=D1=80=D0=B5=D0=B6=D0=B8=D0=BC=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF?=
  =?UTF-8?q?=D1=82=D0=B0=20=D0=B7=D0=B0=D0=BD=D0=BE=D0=B2=D0=BE=20=D0=B4?=
  =?UTF-8?q?=D0=BB=D1=8F=20=D0=BA=D0=B0=D0=B6=D0=B4=D0=BE=D0=B3=D0=BE=20?=
@@ -1994,14 +1973,11 @@ index 2223af54..76928069 100644
        if (scr[INJECT_INTO] === CONTENT) scr[INJECT_INTO] = PAGE;
        metaStr[0] = '';
        code = forceContent ? ID_BAD_REALM : scr[__CODE];
--- 
-2.53.0.windows.1
-
 
 From 3e46b097f6b392ae9fd69bc91d24d5913c9f1d42 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 13:08:07 +0300
-Subject: [PATCH 09/13] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F?=
+Subject: [PATCH 09/14] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F?=
  =?UTF-8?q?=D1=82=D1=8C=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82=D1=8B,=20?=
  =?UTF-8?q?=D0=BA=D0=BE=D0=B3=D0=B4=D0=B0=20=D0=BC=D0=B8=D1=80=20=D0=BD?=
  =?UTF-8?q?=D0=B5=20=D0=BF=D0=BE=D0=B4=D0=BD=D1=8F=D0=BB=D1=81=D1=8F?=
@@ -2157,14 +2133,11 @@ index 7488c9af..8c5e3707 100644
    }
  }
  
--- 
-2.53.0.windows.1
-
 
 From eacb5e3f6430ef741d1ba5fbe9ebd74b6d547c64 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 15:36:07 +0300
-Subject: [PATCH 10/13] =?UTF-8?q?=D0=A1=D0=BE=D0=BE=D0=B1=D1=89=D0=B0?=
+Subject: [PATCH 10/14] =?UTF-8?q?=D0=A1=D0=BE=D0=BE=D0=B1=D1=89=D0=B0?=
  =?UTF-8?q?=D1=82=D1=8C=20=D0=BE=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82?=
  =?UTF-8?q?=D0=B0=D1=85,=20=D0=BA=D0=BE=D1=82=D0=BE=D1=80=D1=8B=D0=B5=20?=
  =?UTF-8?q?=D0=BD=D0=B5=20=D0=B7=D0=B0=D0=BF=D1=83=D1=81=D1=82=D0=B8=D0=BB?=
@@ -2483,14 +2456,11 @@ index 00000000..f67d5a5c
 +  // Nothing ran, so nothing may be marked as run.
 +  expect(bridge.ids[7]).toBeUndefined();
 +});
--- 
-2.53.0.windows.1
-
 
 From f9d80a45f4e9018571e6558c93d9e820829bcfd8 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 16:20:14 +0300
-Subject: [PATCH 11/13] =?UTF-8?q?=D0=94=D0=BE=D0=B3=D0=BE=D0=BD=D1=8F?=
+Subject: [PATCH 11/14] =?UTF-8?q?=D0=94=D0=BE=D0=B3=D0=BE=D0=BD=D1=8F?=
  =?UTF-8?q?=D1=82=D1=8C=20=D0=BC=D0=BE=D1=81=D1=82=20MCP,=20=D0=BF=D0=BE?=
  =?UTF-8?q?=D0=B4=D0=BD=D1=8F=D0=B2=D1=88=D0=B8=D0=B9=D1=81=D1=8F=20=D0=BF?=
  =?UTF-8?q?=D0=BE=D0=B7=D0=B6=D0=B5=20=D0=B2=D0=BE=D1=80=D0=BA=D0=B5=D1=80?=
@@ -2840,14 +2810,11 @@ index 44e3743f..b396dabc 100644
    },
    tabs: {
      onRemoved: { addListener: () => {} },
--- 
-2.53.0.windows.1
-
 
 From 77a4da6ed02171c89ffc65f6c4946fa9dd5ebe88 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 17:57:36 +0300
-Subject: [PATCH 12/13] =?UTF-8?q?=D0=94=D0=B0=D1=82=D1=8C=20=D1=82=D0=B5?=
+Subject: [PATCH 12/14] =?UTF-8?q?=D0=94=D0=B0=D1=82=D1=8C=20=D1=82=D0=B5?=
  =?UTF-8?q?=D1=81=D1=82=D0=B0=D0=BC=20=D0=BC=D0=BE=D0=BA=20=D0=B1=D1=80?=
  =?UTF-8?q?=D0=B0=D1=83=D0=B7=D0=B5=D1=80=D0=B0,=20=D0=BA=D0=BE=D1=82?=
  =?UTF-8?q?=D0=BE=D1=80=D0=BE=D0=B3=D0=BE=20=D1=85=D0=B2=D0=B0=D1=82=D0=B0?=
@@ -3023,14 +2990,11 @@ index b396dabc..dee70fee 100644
  if (!window.Response) window.Response = { prototype: {} };
  const domProps = Object.getOwnPropertyDescriptors(window);
  for (const k of Object.keys(domProps)) {
--- 
-2.53.0.windows.1
-
 
 From 792d646cd5cca51721e9ff4fd50abe779ce3457d Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 20:15:53 +0300
-Subject: [PATCH 13/13] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
+Subject: [PATCH 13/14] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
  =?UTF-8?q?=D0=B2=D0=B0=D1=82=D1=8C=20=D0=BC=D0=B8=D1=80=D1=83=20=D0=B8?=
  =?UTF-8?q?=D1=81=D1=85=D0=BE=D0=B4=D0=BD=D0=B8=D0=BA=20=D1=81=D0=BA=D1=80?=
  =?UTF-8?q?=D0=B8=D0=BF=D1=82=D0=B0=20=D0=B2=D0=BC=D0=B5=D1=81=D1=82=D0=B5?=
@@ -3172,6 +3136,175 @@ index f67d5a5c..c9bf488b 100644
 +  // has to ask the background for it (`GetWrappedCode` stays a fast-path fallback).
 +  expect(mockSendCmd).not.toHaveBeenCalledWith('GetWrappedCode', expect.anything());
 +});
--- 
-2.53.0.windows.1
 
+From b637153132c53966af036fd27ff99d1c61b11ee6 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Wed, 2 Dec 2026 21:10:24 +0300
+Subject: [PATCH 14/14] =?UTF-8?q?=D0=A1=D1=82=D0=BE=D1=80=D0=BE=D0=B6?=
+ =?UTF-8?q?=D0=B8=D1=82=D1=8C=20=D0=BA=D1=8D=D1=88=20=D1=81=D0=BA=D1=80?=
+ =?UTF-8?q?=D0=B8=D0=BF=D1=82=D0=BE=D0=B2=20=D1=82=D0=B5=D1=81=D1=82=D0=BE?=
+ =?UTF-8?q?=D0=BC,=20=D0=B0=20=D0=BD=D0=B5=20=D0=B3=D0=BB=D0=B0=D0=B7?=
+ =?UTF-8?q?=D0=B0=D0=BC=D0=B8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ test/background/preinject-cache.test.js | 148 ++++++++++++++++++++++++
+ 1 file changed, 148 insertions(+)
+ create mode 100644 test/background/preinject-cache.test.js
+
+diff --git a/test/background/preinject-cache.test.js b/test/background/preinject-cache.test.js
+new file mode 100644
+index 00000000..caf9028a
+--- /dev/null
++++ b/test/background/preinject-cache.test.js
+@@ -0,0 +1,148 @@
++/**
++ * A cached script is shared by every document that starts within its lifetime, while the realm a
++ * script runs in is decided per document. These tests pin that split down: the triage may rewrite
++ * `@inject-into` and `code` on the copy that travels with an injection, but the cache must keep the
++ * script's own `@inject-into`, or one document without a realm would turn a content script into a
++ * page script for every following document in the cache window.
++ *
++ * The background utility that does this is reached through almost the whole background (it imports
++ * the database, the icons and the popup tracker), so everything that is not under test is mocked
++ * here; only `preinject-prepare` itself and a real cache are loaded.
++ */
++
++import {
++  CONTENT, INJECT_INTO, PAGE, RUN_AT, SCRIPTS,
++} from '@/common/safe-globals-shared';
++
++jest.mock('@/common', () => ({
++  getScriptName: name => name,
++  getScriptPrettyUrl: name => name,
++  getUniqId: () => 'uniq',
++  // `storage.js` builds its areas through these hooks, and it is imported by the module under test.
++  initHooks: () => ({ hook: () => {}, fire: () => {} }),
++  leaseBlobUrl: () => 'blob:test',
++}));
++
++// The storage layer only contributes key prefixes here; mocking it keeps the test off the background
++// database and the icons the real module pulls in.
++jest.mock('@/background/utils/storage', () => ({
++  S_CACHE: 'cache:',
++  S_CODE: 'code:',
++  S_REQUIRE: 'require:',
++  S_SCRIPT_PRE: 'scr:',
++  S_VALUE: 'value:',
++}));
++
++jest.mock('@/background/utils/db', () => ({
++  getScriptsByURL: () => [],
++  kTryVacuuming: 'kTryVacuuming',
++}));
++
++jest.mock('@/background/utils/dnr', () => ({
++  registerDnrBlob: () => {},
++  revokeBlobRules: () => {},
++}));
++
++jest.mock('@/background/utils/init', () => ({ inIncognitoContext: false }));
++
++jest.mock('@/background/utils/ua', () => ({ ua: 'test' }));
++
++jest.mock('@/background/utils/preinject-core', () => ({
++  // A real cache with a realistic lifetime: the whole point is what survives in it between documents.
++  cache: jest.requireActual('@/common/cache').default({ lifetime: 5 * 60e3 }),
++  CSAPI_REG: 'csapi',
++  contentScriptsAPI: null,
++  downloadMode: 'native',
++  expose: null,
++  ffInject: false,
++  injectContentRealm: () => {},
++  injectInto: 'auto',
++  isApplied: true,
++  lastRegDuration: 0,
++  lastRegTime: 0,
++  makeXhrHeader: () => null,
++  propsToClear: [],
++  registerScriptData: () => {},
++  xhrInject: false,
++}));
++
++const ID = 1;
++const CODE = ['alert(1)'];
++
++/**
++ * Everything the modules under test key their objects by: most of these are symbols, and a symbol
++ * from another registry is a different key, so they are taken from the same isolated modules the
++ * module under test was loaded from.
++ */
++let C;
++let cache;
++let prepareScripts;
++let triageRealms;
++let S_SCRIPT_PRE;
++let S_VALUE;
++
++beforeAll(() => {
++  // Outside MV3 a content script's code string is always compilable, and the page-realm branch this
++  // test is about is never reached.
++  global.__ = { ...global.__, MV3: true };
++  jest.isolateModules(() => {
++    C = require('@/common/consts');
++    ({ cache } = require('@/background/utils/preinject-core'));
++    ({ prepareScripts, triageRealms } = require('@/background/utils/preinject-prepare'));
++    ({ S_SCRIPT_PRE, S_VALUE } = require('@/background/utils/storage'));
++  });
++});
++
++/** Puts the script into the background cache the way `prepareScript()` would have. */
++function seedCache() {
++  const scr = {
++    code: '',
++    id: ID,
++    key: { data: 'data-key' },
++    meta: { name: 'content script' },
++    [INJECT_INTO]: CONTENT,
++    [C.META_STR]: ['// meta', 0, 4, 8],
++    [RUN_AT]: 'start',
++    [C.__CODE]: CODE,
++    size: 1,
++  };
++  cache.put(S_SCRIPT_PRE + ID, scr);
++  return scr;
++}
++
++/** What `prepare()` hands to `prepareScripts()`: a script that is not prepared yet, so the cache answers. */
++function makeEnv() {
++  return {
++    [SCRIPTS]: [{ props: { id: ID } }],
++    [S_VALUE]: { [ID]: null },
++  };
++}
++
++describe('realm triage of a cached script', () => {
++  beforeEach(() => {
++    cache.destroy();
++  });
++
++  test('does not write the per-document decision into the cache', () => {
++    const cached = seedCache();
++    const scripts = prepareScripts(makeEnv());
++    // The injection gets its own object: the cache is shared with the next documents.
++    expect(scripts[0]).not.toBe(cached);
++    expect(scripts[0][INJECT_INTO]).toBe(CONTENT);
++    triageRealms(scripts, false, 1, 0);
++    // This build cannot compile a content script's code string, so this document runs it in the page.
++    expect(scripts[0][INJECT_INTO]).toBe(PAGE);
++    // ...and the cache must still say `content`, or the next document would lose the realm.
++    expect(cached[INJECT_INTO]).toBe(CONTENT);
++    expect(cached.code).toBe('');
++    expect(cached[C.META_STR][0]).toBe('// meta');
++  });
++
++  test('gives the next document the content realm again after a page-only document', () => {
++    const cached = seedCache();
++    triageRealms(prepareScripts(makeEnv()), false, 1, 0);
++    const next = prepareScripts(makeEnv());
++    expect(next[0][INJECT_INTO]).toBe(CONTENT);
++    expect(cached[INJECT_INTO]).toBe(CONTENT);
++  });
++});
