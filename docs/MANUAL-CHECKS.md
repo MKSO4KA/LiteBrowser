@@ -17,6 +17,9 @@
 |---|---|
 | 6. `@unwrap` и статусы | **прошёл**: все 12 скриптов вкладки (content и page, все стадии) показывают `status: "injected"`, `GM_log` из content-скрипта даёт запись в `vm_script_logs` |
 | 7. матрица `@run-at` | **частично**: порядок стадий строгий в обоих режимах (content 81/124/141/145 мс, page 123/126/128/144 мс при `load` 65.6 мс); content-режим попадает в документ через ~15–20 мс после начала (было 146–180 мс и после `load`), а page-режим до `load` не успевает принципиально — `ExecuteScript` ждёт свободного главного потока документа (424 мс за 400 мс busy-loop) |
+| 8/10. фреймы, OOPIF, `srcdoc`/`about:blank`/`sandbox` | OOPIF: `Target.getTargets` на `_scratch/frames.html` показал `iframe attached http://localhost:64203/...` — кросс-сайтовый фрейм это отдельная CDP-цель (но и same-origin фрейм тоже цель, так что «отдельный процесс» этим не доказывается). `srcdoc`/`sandbox`/`about:blank` — по-прежнему без юзерскриптов, это записано как ограничение (строка 18) |
+| 10. XML | **прошёл**: `Content-Type: text/xml` + тело `<root>` (проверено запросом и `document.contentType`), `document instanceof XMLDocument` истинно, content-скрипт выполнился в XML-документе с изоляцией (`hasChrome: "undefined"`). Круг `documentElement.tagName === "html"` — это просмотрщик XML в Chromium, а не HTML-разбор |
+| 14. замеры доставки | 12 пробников: content 80/129/137/142 мс, page 128/129/134/140 мс при `load` 64.6 мс; 7 событий `lb-host-eval` + 7 ответов, 8 ответов `lb-realm-done`; `performance.memory` — 2.7 МБ (только мир страницы, изолированные миры не видны) |
 
 Что именно чинилось и почему — в `docs/STATUS.md`, строки 11 и 22, и в `E:\agent-runs\plan-exec\HANDOFF.md`.
 
