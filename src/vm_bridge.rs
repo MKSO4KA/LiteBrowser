@@ -131,6 +131,25 @@ pub fn connect_url() -> Option<String> {
     Some(format!("https://violentmonkey.github.io/mcp_connect?port={}&token={}", port, s.token))
 }
 
+/// Rewrites the tab a bridge call is about into something the extension can resolve.
+///
+/// The two sides count tabs differently: this browser numbers its own from 1 and that is what
+/// `list_tabs` prints, while the extension gets the engine's ids (2087331115 and its kin). The
+/// page is the only thing they agree on, so a call that names one of our tabs carries that tab's
+/// URL in `tabUrl` and the extension looks the tab up by it. An id we do not know never travels:
+/// read on the other side, it would quietly mean a different tab of another namespace.
+///
+/// A call that names no tab (`scripts_list` and friends) passes through untouched, `url_of` is
+/// not consulted.
+pub fn tab_params(params: Value, url_of: impl FnOnce(u64) -> Option<String>) -> Result<Value, String> {
+    let Some(tab) = params.get("tabId").and_then(Value::as_u64) else { return Ok(params) };
+    let url = url_of(tab).ok_or_else(|| format!("Вкладка {tab} не найдена"))?;
+    let Value::Object(mut fields) = params else { return Ok(params) };
+    fields.remove("tabId");
+    fields.insert("tabUrl".to_string(), Value::String(url));
+    Ok(Value::Object(fields))
+}
+
 /// Calls one of the extension's tools and waits for its result.
 pub fn call(tool: &str, params: Value) -> Result<Value, String> {
     let shared = SHARED.get().ok_or("Мост Violentmonkey ещё не запущен")?;
@@ -428,6 +447,42 @@ mod tests {
         let (out, _rx) = mpsc::channel();
         assert!(handle_text(&shared, "not json at all", &out));
         assert!(handle_text(&shared, r#"{"type":"who-knows"}"#, &out));
+    }
+
+    /// The agent knows tab 2 as `list_tabs` printed it; the extension has to be told the page.
+    #[test]
+    fn a_tab_id_becomes_the_page_the_extension_can_find() {
+        let page = "http://127.0.0.1:52957/_scratch/live.html";
+        let params = tab_params(json!({ "tabId": 2, "limit": 5 }), |id| {
+            (id == 2).then(|| page.to_string())
+        })
+        .unwrap();
+        assert_eq!(params, json!({ "tabUrl": page, "limit": 5 }));
+    }
+
+    /// An id of ours read as an id of the extension would name a tab nobody asked about, so a
+    /// call for a tab this browser does not have never leaves it.
+    #[test]
+    fn a_tab_id_we_do_not_know_never_reaches_the_extension() {
+        assert_eq!(
+            tab_params(json!({ "tabId": 99 }), |_| None).unwrap_err(),
+            "Вкладка 99 не найдена",
+        );
+    }
+
+    #[test]
+    fn calls_that_name_no_tab_reach_the_extension_untouched() {
+        let asked = std::cell::Cell::new(false);
+        let untouched = json!({ "code": "// ==UserScript==" });
+        let out = tab_params(untouched.clone(), |_| {
+            asked.set(true);
+            None
+        })
+        .unwrap();
+        assert_eq!(out, untouched);
+        assert!(!asked.get(), "a call without a tab must not look one up");
+        // A tab named in a form the extension validates itself is left to it
+        assert_eq!(tab_params(json!({ "tabId": "7" }), |_| None).unwrap(), json!({ "tabId": "7" }));
     }
 
     #[test]

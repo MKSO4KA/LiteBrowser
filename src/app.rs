@@ -3610,10 +3610,22 @@ impl App {
                     Err(e) => reply(&answer, Err(e)),
                 }
             }
-            Call::Bridge { tool, params } => match crate::vm_bridge::call(&tool, params) {
-                Ok(data) => reply(&answer, Ok(data)),
-                Err(e) => reply(&answer, Err(e)),
-            },
+            Call::Bridge { tool, params } => {
+                // The agent numbers tabs like we do, and the extension knows pages only
+                let params = match crate::vm_bridge::tab_params(params, |id| {
+                    self.index_of(id).map(|idx| self.tabs[idx].url.clone())
+                }) {
+                    Ok(params) => params,
+                    Err(e) => {
+                        reply(&answer, Err(e));
+                        return;
+                    }
+                };
+                match crate::vm_bridge::call(&tool, params) {
+                    Ok(data) => reply(&answer, Ok(data)),
+                    Err(e) => reply(&answer, Err(e)),
+                }
+            }
         }
     }
 

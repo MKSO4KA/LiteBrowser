@@ -44,6 +44,10 @@ pub type WsSink = Arc<dyn Fn(TcpStream) + Send + Sync>;
 pub const SERVER_NAME: &str = "litebrowser";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
 
+/// How a bridge tool names the tab it works on. The number is ours, the same one `list_tabs`
+/// prints; the extension's internal ids never surface, [`crate::vm_bridge::tab_params`] translates.
+const VM_TAB_ID: &str = "Tab id from list_tabs";
+
 /// Starts the server on `addr` (port 0 picks a free one) and returns the address it actually bound.
 /// The listener thread runs until the process exits. `on_upgrade`, when given, carries the
 /// extension's WebSocket on this same port.
@@ -315,6 +319,11 @@ fn call_tool(params: &Value, dispatch: &Dispatcher) -> Result<Value, (i64, Strin
         },
         "screenshot" => Call::Screenshot { tab },
         name if name.starts_with("vm_") => {
+            // A name this browser does not advertise is a stale client, not something to hand to
+            // the extension: it would only answer with its own "unknown tool" for a tool of ours.
+            if !tool_definitions().iter().any(|t| t["name"] == name) {
+                return Err((-32602, format!("unknown tool: {name}")));
+            }
             // The bridge tools pass their arguments through untouched: the extension's own
             // agent protocol validates them and answers with a structured error otherwise.
             Call::Bridge { tool: name[3..].to_string(), params: args }
@@ -423,15 +432,17 @@ pub fn tool_definitions() -> Vec<Value> {
         vm_tool("vm_scripts_delete", "Delete a userscript.", json!({
             "id": { "type": "integer" },
         }), &["id"]),
-        no_args("vm_tabs_list", "List the tabs Violentmonkey sees, with which are granted to the agent.", false),
         vm_tool("vm_tab_scripts", "List the userscripts currently injected into a tab's page.", json!({
-            "tabId": { "type": "integer", "description": "Tab id from vm_tabs_list (tabs must be granted in Violentmonkey's settings)" },
+            "tabId": { "type": "integer", "description": VM_TAB_ID },
         }), &["tabId"]),
         vm_tool("vm_tab_reload", "Reload a tab through Violentmonkey (re-runs its scripts).", json!({
-            "tabId": { "type": "integer" },
+            "tabId": { "type": "integer", "description": VM_TAB_ID },
         }), &["tabId"]),
         vm_tool("vm_script_logs", "Get the GM_log entries a userscript wrote in a tab.", json!({
-            "tabId": { "type": "integer" },
+            "tabId": { "type": "integer", "description": VM_TAB_ID },
+            "scriptId": { "type": "integer", "description": "Only entries of this script (optional)" },
+            "afterSeq": { "type": "integer", "description": "Only entries newer than this seq (optional)" },
+            "limit": { "type": "integer", "description": "How many entries to return, up to 500 (optional)" },
         }), &["tabId"]),
         vm_tool("vm_scripts_test_match", "Check which URLs a userscript's @match rules would run on.", json!({
             "code": { "type": "string", "description": "Userscript code to parse" },
@@ -530,6 +541,18 @@ mod tests {
         assert!(handle_message(&msg, &dispatch).is_none());
     }
 
+    /// The extension's own tab ids never surface: the agent lists tabs through this browser.
+    #[test]
+    fn the_extension_does_not_advertise_a_tab_list_of_its_own() {
+        let tools = tool_definitions();
+        let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(!names.contains(&"vm_tabs_list"), "{names:?}");
+        for name in ["vm_tab_scripts", "vm_tab_reload", "vm_script_logs"] {
+            let tool = tools.iter().find(|t| t["name"] == name).unwrap_or_else(|| panic!("{name} is missing"));
+            assert_eq!(tool["inputSchema"]["properties"]["tabId"]["description"], VM_TAB_ID);
+        }
+    }
+
     #[test]
     fn every_advertised_tool_is_dispatchable() {
         let (dispatch, seen) = recorder();
@@ -568,6 +591,16 @@ mod tests {
         assert_eq!(reply["result"]["isError"], json!(true));
         assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("url"));
         assert!(seen.lock().unwrap().is_empty(), "nothing should reach the browser");
+    }
+
+    /// A client that still knows `vm_tabs_list` gets told it is gone instead of a bridge call.
+    #[test]
+    fn a_bridge_tool_that_is_no_longer_advertised_is_refused() {
+        let (dispatch, seen) = recorder();
+        let reply = handle_message(&call("vm_tabs_list", json!({})), &dispatch).unwrap();
+        assert_eq!(reply["error"]["code"], json!(-32602));
+        assert!(reply["error"]["message"].as_str().unwrap().contains("vm_tabs_list"));
+        assert!(seen.lock().unwrap().is_empty(), "nothing should reach the extension");
     }
 
     #[test]

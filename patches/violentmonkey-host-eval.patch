@@ -1,7 +1,7 @@
 From e6cb0479ed118477cff5bcce93a08747de53a8e1 Mon Sep 17 00:00:00 2001
 From: Coddy <coddy@local>
 Date: Mon, 30 Nov 2026 19:03:52 +0300
-Subject: [PATCH 01/20] Run userscripts through the browser host when
+Subject: [PATCH 01/21] Run userscripts through the browser host when
  chrome.userScripts is missing
 
 WebView2 has no switch for the per-extension 'Allow User Scripts' toggle, so an MV3 build cannot
@@ -483,7 +483,7 @@ base-commit: 2c2efb2d4cefc69d89e962713941e982471d710c
 From 5115c244b0518fa79fb8d43d635948cc57010a84 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mkso4ka@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 01:25:24 +0300
-Subject: [PATCH 02/20] Keep the injection path working on a host without
+Subject: [PATCH 02/21] Keep the injection path working on a host without
  chrome.userScripts
 
 A WebView2 host has no way to turn on the per-extension "Allow User Scripts"
@@ -813,7 +813,7 @@ index 2777c8b2..69c5966b 100644
 From d59835906a24363baede6cff81f8004a59d12e5e Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mkso4ka@users.noreply.github.com>
 Date: Tue, 1 Dec 2026 02:03:59 +0300
-Subject: [PATCH 03/20] Point the extension-page link at the host's own page
+Subject: [PATCH 03/21] Point the extension-page link at the host's own page
  when there is one
 
 A WebView2 host never loads chrome://extensions, so the dashboard's link to
@@ -851,7 +851,7 @@ index 90c0527f..f3e935c7 100644
 From 0fc6a5c200fd7bd43474916b6c53e4ae826bda87 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Tue, 1 Dec 2026 15:53:34 +0300
-Subject: [PATCH 04/20] Run content-realm userscripts in a world the host owns
+Subject: [PATCH 04/21] Run content-realm userscripts in a world the host owns
 
 Chrome 128+ wraps a content script's isolated world in a CSP of its own, so nothing can be
 compiled there without `chrome.userScripts`, and a WebView2 host has no such API. It does own a
@@ -1432,7 +1432,7 @@ index 69c5966b..2d98a667 100644
 From 0c37bc0c37dcf600d40048148cc0bc39475f0c62 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 01:41:24 +0300
-Subject: [PATCH 05/20] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8?=
+Subject: [PATCH 05/21] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=BE=D0=BC=D0=B8?=
  =?UTF-8?q?=D0=BD=D0=B0=D1=82=D1=8C=20=D0=BF=D0=BE=D0=B4=D0=BA=D0=BB=D1=8E?=
  =?UTF-8?q?=D1=87=D0=B5=D0=BD=D0=B8=D0=B5=20MCP=20=D1=87=D0=B5=D1=80=D0=B5?=
  =?UTF-8?q?=D0=B7=20=D1=81=D0=BE=D0=B1=D1=81=D1=82=D0=B2=D0=B5=D0=BD=D0=BD?=
@@ -1573,7 +1573,7 @@ index b07c47a5..44e3743f 100644
 From c1aafe2e9ccb8b7f6ade6f179d2b591b97f32b4c Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 11:25:00 +0300
-Subject: [PATCH 06/20] =?UTF-8?q?=D0=A0=D0=B5=D0=B3=D0=B8=D1=81=D1=82?=
+Subject: [PATCH 06/21] =?UTF-8?q?=D0=A0=D0=B5=D0=B3=D0=B8=D1=81=D1=82?=
  =?UTF-8?q?=D1=80=D0=B8=D1=80=D0=BE=D0=B2=D0=B0=D1=82=D1=8C=20=D0=B8=D0=BD?=
  =?UTF-8?q?=D0=B6=D0=B5=D0=BA=D1=82=D0=BE=D1=80=20=D0=B2=20=D1=84=D0=BE?=
  =?UTF-8?q?=D1=80=D0=BC=D0=B5,=20=D0=BA=D0=BE=D1=82=D0=BE=D1=80=D1=83?=
@@ -1899,7 +1899,7 @@ index 00000000..5a26b23e
 From 37b66e074f4afb21f8f99b3fbf9fd5140abf1491 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 12:45:32 +0300
-Subject: [PATCH 07/20] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
+Subject: [PATCH 07/21] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
  =?UTF-8?q?=D0=B2=D0=B0=D1=82=D1=8C=20=D1=82=D0=BE=D0=BA=D0=B5=D0=BD=20?=
  =?UTF-8?q?=D0=BC=D0=B8=D1=80=D0=B0=20=D0=BB=D0=B8=D1=81=D1=82=D0=B5=D0=BD?=
  =?UTF-8?q?=D0=B5=D1=80=D0=B0=D0=BC=20=D1=81=D1=82=D1=80=D0=B0=D0=BD=D0=B8?=
@@ -1932,7 +1932,7 @@ index b0d1488e..9d58c76f 100644
 From 569b7080362c64f1fb3ddf4dda673ee5d0c74f87 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 12:58:10 +0300
-Subject: [PATCH 08/20] =?UTF-8?q?=D0=A0=D0=B5=D1=88=D0=B0=D1=82=D1=8C=20?=
+Subject: [PATCH 08/21] =?UTF-8?q?=D0=A0=D0=B5=D1=88=D0=B0=D1=82=D1=8C=20?=
  =?UTF-8?q?=D1=80=D0=B5=D0=B6=D0=B8=D0=BC=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF?=
  =?UTF-8?q?=D1=82=D0=B0=20=D0=B7=D0=B0=D0=BD=D0=BE=D0=B2=D0=BE=20=D0=B4?=
  =?UTF-8?q?=D0=BB=D1=8F=20=D0=BA=D0=B0=D0=B6=D0=B4=D0=BE=D0=B3=D0=BE=20?=
@@ -1977,7 +1977,7 @@ index 2223af54..76928069 100644
 From 3e46b097f6b392ae9fd69bc91d24d5913c9f1d42 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 13:08:07 +0300
-Subject: [PATCH 09/20] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F?=
+Subject: [PATCH 09/21] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F?=
  =?UTF-8?q?=D1=82=D1=8C=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82=D1=8B,=20?=
  =?UTF-8?q?=D0=BA=D0=BE=D0=B3=D0=B4=D0=B0=20=D0=BC=D0=B8=D1=80=20=D0=BD?=
  =?UTF-8?q?=D0=B5=20=D0=BF=D0=BE=D0=B4=D0=BD=D1=8F=D0=BB=D1=81=D1=8F?=
@@ -2137,7 +2137,7 @@ index 7488c9af..8c5e3707 100644
 From eacb5e3f6430ef741d1ba5fbe9ebd74b6d547c64 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 15:36:07 +0300
-Subject: [PATCH 10/20] =?UTF-8?q?=D0=A1=D0=BE=D0=BE=D0=B1=D1=89=D0=B0?=
+Subject: [PATCH 10/21] =?UTF-8?q?=D0=A1=D0=BE=D0=BE=D0=B1=D1=89=D0=B0?=
  =?UTF-8?q?=D1=82=D1=8C=20=D0=BE=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82?=
  =?UTF-8?q?=D0=B0=D1=85,=20=D0=BA=D0=BE=D1=82=D0=BE=D1=80=D1=8B=D0=B5=20?=
  =?UTF-8?q?=D0=BD=D0=B5=20=D0=B7=D0=B0=D0=BF=D1=83=D1=81=D1=82=D0=B8=D0=BB?=
@@ -2460,7 +2460,7 @@ index 00000000..f67d5a5c
 From f9d80a45f4e9018571e6558c93d9e820829bcfd8 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 16:20:14 +0300
-Subject: [PATCH 11/20] =?UTF-8?q?=D0=94=D0=BE=D0=B3=D0=BE=D0=BD=D1=8F?=
+Subject: [PATCH 11/21] =?UTF-8?q?=D0=94=D0=BE=D0=B3=D0=BE=D0=BD=D1=8F?=
  =?UTF-8?q?=D1=82=D1=8C=20=D0=BC=D0=BE=D1=81=D1=82=20MCP,=20=D0=BF=D0=BE?=
  =?UTF-8?q?=D0=B4=D0=BD=D1=8F=D0=B2=D1=88=D0=B8=D0=B9=D1=81=D1=8F=20=D0=BF?=
  =?UTF-8?q?=D0=BE=D0=B7=D0=B6=D0=B5=20=D0=B2=D0=BE=D1=80=D0=BA=D0=B5=D1=80?=
@@ -2814,7 +2814,7 @@ index 44e3743f..b396dabc 100644
 From 77a4da6ed02171c89ffc65f6c4946fa9dd5ebe88 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 17:57:36 +0300
-Subject: [PATCH 12/20] =?UTF-8?q?=D0=94=D0=B0=D1=82=D1=8C=20=D1=82=D0=B5?=
+Subject: [PATCH 12/21] =?UTF-8?q?=D0=94=D0=B0=D1=82=D1=8C=20=D1=82=D0=B5?=
  =?UTF-8?q?=D1=81=D1=82=D0=B0=D0=BC=20=D0=BC=D0=BE=D0=BA=20=D0=B1=D1=80?=
  =?UTF-8?q?=D0=B0=D1=83=D0=B7=D0=B5=D1=80=D0=B0,=20=D0=BA=D0=BE=D1=82?=
  =?UTF-8?q?=D0=BE=D1=80=D0=BE=D0=B3=D0=BE=20=D1=85=D0=B2=D0=B0=D1=82=D0=B0?=
@@ -2994,7 +2994,7 @@ index b396dabc..dee70fee 100644
 From 792d646cd5cca51721e9ff4fd50abe779ce3457d Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 20:15:53 +0300
-Subject: [PATCH 13/20] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
+Subject: [PATCH 13/21] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BE=D1=82=D0=B4=D0=B0?=
  =?UTF-8?q?=D0=B2=D0=B0=D1=82=D1=8C=20=D0=BC=D0=B8=D1=80=D1=83=20=D0=B8?=
  =?UTF-8?q?=D1=81=D1=85=D0=BE=D0=B4=D0=BD=D0=B8=D0=BA=20=D1=81=D0=BA=D1=80?=
  =?UTF-8?q?=D0=B8=D0=BF=D1=82=D0=B0=20=D0=B2=D0=BC=D0=B5=D1=81=D1=82=D0=B5?=
@@ -3140,7 +3140,7 @@ index f67d5a5c..c9bf488b 100644
 From b637153132c53966af036fd27ff99d1c61b11ee6 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Wed, 2 Dec 2026 21:10:24 +0300
-Subject: [PATCH 14/20] =?UTF-8?q?=D0=A1=D1=82=D0=BE=D1=80=D0=BE=D0=B6?=
+Subject: [PATCH 14/21] =?UTF-8?q?=D0=A1=D1=82=D0=BE=D1=80=D0=BE=D0=B6?=
  =?UTF-8?q?=D0=B8=D1=82=D1=8C=20=D0=BA=D1=8D=D1=88=20=D1=81=D0=BA=D1=80?=
  =?UTF-8?q?=D0=B8=D0=BF=D1=82=D0=BE=D0=B2=20=D1=82=D0=B5=D1=81=D1=82=D0=BE?=
  =?UTF-8?q?=D0=BC,=20=D0=B0=20=D0=BD=D0=B5=20=D0=B3=D0=BB=D0=B0=D0=B7?=
@@ -3312,7 +3312,7 @@ index 00000000..caf9028a
 From b9bc509111a6b20271ca208b5d76ea2473fcc386 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Thu, 3 Dec 2026 01:32:48 +0300
-Subject: [PATCH 15/20] =?UTF-8?q?=D0=94=D0=BE=D0=B2=D0=B5=D1=81=D1=82?=
+Subject: [PATCH 15/21] =?UTF-8?q?=D0=94=D0=BE=D0=B2=D0=B5=D1=81=D1=82?=
  =?UTF-8?q?=D0=B8=20=D1=81=D0=BA=D1=80=D0=B8=D0=BF=D1=82=20=D0=B4=D0=BE=20?=
  =?UTF-8?q?=D0=B4=D0=BE=D0=BA=D1=83=D0=BC=D0=B5=D0=BD=D1=82=D0=B0=20=D0=B2?=
  =?UTF-8?q?=D0=BE=D0=B2=D1=80=D0=B5=D0=BC=D1=8F=20=D0=B8=20=D0=BD=D0=B5=20?=
@@ -3640,7 +3640,7 @@ index c9bf488b..6b9ccbc0 100644
 From 9c55f9f1b5c32f088f45165712ab9cfb1d15afdf Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Thu, 3 Dec 2026 05:56:20 +0300
-Subject: [PATCH 16/20] =?UTF-8?q?=D0=A1=D1=82=D0=BE=D1=80=D0=BE=D0=B6?=
+Subject: [PATCH 16/21] =?UTF-8?q?=D0=A1=D1=82=D0=BE=D1=80=D0=BE=D0=B6?=
  =?UTF-8?q?=D0=B8=D1=82=D1=8C=20=D0=BC=D0=B0=D1=80=D1=88=D1=80=D1=83=D1=82?=
  =?UTF-8?q?=20=D0=B2=20=D0=BC=D0=B8=D1=80=20=D0=BA=D0=BE=D0=BD=D1=82=D0=B5?=
  =?UTF-8?q?=D0=BD=D1=82=D0=B0=20=D1=82=D0=B5=D1=81=D1=82=D0=BE=D0=BC?=
@@ -3731,7 +3731,7 @@ index 6b9ccbc0..15ab6863 100644
 From 5cfe26d8a687413a94bc1822a52a4d514bc776c9 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Thu, 3 Dec 2026 06:09:00 +0300
-Subject: [PATCH 17/20] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=B8=D1=81=D0=B0?=
+Subject: [PATCH 17/21] =?UTF-8?q?=D0=97=D0=B0=D0=BF=D0=B8=D1=81=D0=B0?=
  =?UTF-8?q?=D1=82=D1=8C,=20=D0=BA=D0=B0=D0=BA=D0=B8=D0=B5=20=D0=BC=D0=B5?=
  =?UTF-8?q?=D1=82=D0=B0-=D0=BA=D0=BB=D1=8E=D1=87=D0=B8=20=D1=8D=D1=82?=
  =?UTF-8?q?=D0=BE=D1=82=20=D1=84=D0=BE=D1=80=D0=BA=20=D0=BD=D0=B5=20=D0=BF?=
@@ -3770,7 +3770,7 @@ index be5873cc..e3b250c9 100644
 From c586e8472cde357b5b75f1cdfbffb11fc7648bda Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Thu, 3 Dec 2026 06:26:25 +0300
-Subject: [PATCH 18/20] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BF=D1=80=D0=B8=D0=BF?=
+Subject: [PATCH 18/21] =?UTF-8?q?=D0=9D=D0=B5=20=D0=BF=D1=80=D0=B8=D0=BF?=
  =?UTF-8?q?=D0=B8=D1=81=D1=8B=D0=B2=D0=B0=D1=82=D1=8C=20@noinactiveframes?=
  =?UTF-8?q?=20=D1=87=D1=83=D0=B6=D0=BE=D0=B5=20=D0=B7=D0=BD=D0=B0=D1=87?=
  =?UTF-8?q?=D0=B5=D0=BD=D0=B8=D0=B5?=
@@ -3823,7 +3823,7 @@ index e3b250c9..633a3648 100644
 From 3fb346f17ae725bf5ed20e64e6f646dc8c0245b1 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Thu, 3 Dec 2026 08:25:36 +0300
-Subject: [PATCH 19/20] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F?=
+Subject: [PATCH 19/21] =?UTF-8?q?=D0=9D=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F?=
  =?UTF-8?q?=D1=82=D1=8C=20=D0=B3=D1=80=D0=B0=D0=BD=D1=82=20=D0=B8=20=D0=BF?=
  =?UTF-8?q?=D0=BE=D0=BA=D0=B0=D0=B7=D1=8B=D0=B2=D0=B0=D1=82=D1=8C=20=D1=83?=
  =?UTF-8?q?=D0=BF=D0=B0=D0=B2=D1=88=D0=B8=D0=B9=20=D1=81=D0=BA=D1=80=D0=B8?=
@@ -4311,7 +4311,7 @@ index 2f2417e3..f2dc9362 100644
 From 1af5e591aac566ea5d14845f314337693c704001 Mon Sep 17 00:00:00 2001
 From: MKSO4KA <mk06ru@gmail.com>
 Date: Thu, 3 Dec 2026 10:09:01 +0300
-Subject: [PATCH 20/20] =?UTF-8?q?=D0=9F=D0=BE=D0=BC=D0=BD=D0=B8=D1=82?=
+Subject: [PATCH 20/21] =?UTF-8?q?=D0=9F=D0=BE=D0=BC=D0=BD=D0=B8=D1=82?=
  =?UTF-8?q?=D1=8C=20=D1=80=D0=B0=D0=B7=D1=80=D0=B5=D1=88=D1=91=D0=BD=D0=BD?=
  =?UTF-8?q?=D1=83=D1=8E=20=D1=81=D1=82=D1=80=D0=B0=D0=BD=D0=B8=D1=86=D1=83?=
  =?UTF-8?q?=20=D0=B8=20=D0=BD=D0=B5=20=D1=82=D0=B5=D1=80=D1=8F=D1=82=D1=8C?=
@@ -4547,3 +4547,964 @@ index f2dc9362..0e06cb81 100644
    const { scripts } = await tools.tab_scripts({ tabId: 7 });
    expect(scripts.find(s => s.id === 1)).toMatchObject({ status: 'failed', error: 'boom' });
    const { entries } = await tools.script_logs({ tabId: 7 });
+
+From 50231a6a1820bae13c8e5df04902aa1715f84127 Mon Sep 17 00:00:00 2001
+From: MKSO4KA <mk06ru@gmail.com>
+Date: Thu, 3 Dec 2026 10:48:51 +0300
+Subject: [PATCH 21/21] =?UTF-8?q?=D0=9E=D1=82=D0=BA=D1=80=D1=8B=D1=82?=
+ =?UTF-8?q?=D1=8C=20=D0=B0=D0=B3=D0=B5=D0=BD=D1=82=D1=83=20=D0=B2=D1=81?=
+ =?UTF-8?q?=D0=B5=20=D0=B2=D0=BA=D0=BB=D0=B0=D0=B4=D0=BA=D0=B8=20=D0=B8=20?=
+ =?UTF-8?q?=D1=83=D0=B1=D1=80=D0=B0=D1=82=D1=8C=20tabs=5Flist?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Грант вкладки потерялся при перезапуске браузера и при каждом переподключении моста, а без него агент не мог ничего: список вкладок приходил пустым, а вызовы отказывали. Вкладки больше не выдаются по одной — агент видит все, пока мост отвечает, и это единственная оставшаяся проверка.
+
+Адресация вкладки переехала на страницу: хост нумерует вкладки по-своему (list_tabs говорит 1, 2, 3), движок отдаёт расширению id вида 2087331115, и общее у них только URL. Инструменты принимают tabUrl и находят вкладку по нему; tabId остаётся для клиента, знающего id расширения. Две вкладки одной страницы для расширения неразличимы — отвечает первая.
+
+tabs_list из инструментов убран: список вкладок даёт сам браузер. Модуль грантов и список вкладок с чекбоксами в настройках удалены, подключение и статус остались.
+---
+ src/background/utils/mcp-grants.js        |  70 -------
+ src/background/utils/mcp-observe.js       |  13 +-
+ src/background/utils/mcp.js               | 214 ++++++----------------
+ src/background/utils/preinject.js         |  13 +-
+ src/options/views/tab-settings/vm-mcp.vue | 202 +-------------------
+ test/background/mcp-grants.test.js        |  95 ----------
+ test/background/mcp-tools.test.js         |  67 ++++---
+ 7 files changed, 108 insertions(+), 566 deletions(-)
+ delete mode 100644 src/background/utils/mcp-grants.js
+ delete mode 100644 test/background/mcp-grants.test.js
+
+diff --git a/src/background/utils/mcp-grants.js b/src/background/utils/mcp-grants.js
+deleted file mode 100644
+index bb138974..00000000
+--- a/src/background/utils/mcp-grants.js
++++ /dev/null
+@@ -1,70 +0,0 @@
+-/**
+- * Tabs the user allowed an agent to act on.
+- *
+- * Two layers on purpose. The session set holds tab ids: it is synchronous, and it dies with the
+- * tab, so a recycled id can never inherit someone else's permission. The durable set holds the
+- * exact URLs the user ticked in the settings page and lives in the extension's own storage, so a
+- * browser restart does not turn one approval into a chore the agent has to ask for again. A tab
+- * becomes granted when either layer covers it, and the URL has to match exactly: a different page
+- * in the same tab is a different permission.
+- */
+-
+-const S_GRANTS = 'mcp-grants';
+-
+-/** @type {Set<number>} tab ids granted in this session */
+-const grants = new Set();
+-/** @type {Set<string>} URLs granted by the user, kept across restarts */
+-const urls = new Set();
+-/** @type {?Promise<void>} the one read of the saved list */
+-let loading;
+-
+-const readSaved = async () => {
+-  try {
+-    const { [S_GRANTS]: saved } = await chrome.storage.local.get(S_GRANTS);
+-    for (const url of saved?.urls || []) {
+-      if (typeof url === 'string' && url) urls.add(url);
+-    }
+-  } catch {
+-    // An unreadable record simply means nothing is granted yet
+-  }
+-};
+-
+-/** Reads the durable grants once; every caller shares the same read. */
+-export const loadGrants = () => {
+-  loading ||= readSaved();
+-  return loading;
+-};
+-
+-const save = () => {
+-  try {
+-    Promise.resolve(chrome.storage.local.set({ [S_GRANTS]: { urls: [...urls] } })).catch(() => {});
+-  } catch {
+-    // A storage that is gone must not break the grant that is already in memory
+-  }
+-};
+-
+-export const hasGrant = tabId => grants.has(tabId);
+-
+-/** Whether this exact URL was allowed by the user, now or in an earlier session. */
+-export const grantedUrl = url => !!url && urls.has(url);
+-
+-/** @param {number} tabId @param {string} [url] the page the tab shows, kept for the next session */
+-export const grantTab = (tabId, url) => {
+-  if (tabId >= 0) grants.add(tabId);
+-  if (url && !urls.has(url)) {
+-    urls.add(url);
+-    save();
+-  }
+-};
+-
+-/** @param {number} tabId @param {string} [url] drops the durable grant of that page too */
+-export const revokeTab = (tabId, url) => {
+-  if (tabId >= 0) grants.delete(tabId);
+-  if (url && urls.delete(url)) save();
+-};
+-
+-/** @returns {number[]} tab ids granted in this session */
+-export const listGrants = () => [...grants];
+-
+-/** @returns {string[]} every URL the user allowed, open in a tab or not */
+-export const listGrantedUrls = () => [...urls];
+diff --git a/src/background/utils/mcp-observe.js b/src/background/utils/mcp-observe.js
+index 10d256bf..eac61391 100644
+--- a/src/background/utils/mcp-observe.js
++++ b/src/background/utils/mcp-observe.js
+@@ -99,15 +99,13 @@ export function reserveLoad(tabId) {
+  * A top-level document started loading in this tab.
+  * @param {number} tabId
+  * @param {string} [url] - the document's URL
+- * @param {boolean} [capturing] - whether this document was injected with log capture on
+  * @returns {string} the id of the new load
+  */
+-export function startLoad(tabId, url, capturing) {
++export function startLoad(tabId, url) {
+   const st = getState(tabId);
+   const pending = st.pendingLoadId;
+   st.loadId = pending && Date.now() - st.pendingLoadAt < LOAD_ID_TTL ? pending : newLoadId();
+   st.url = url;
+-  st.capturing = !!capturing;
+   st.pendingLoadId = null;
+   st.frames.clear();
+   st.logs.length = 0;
+@@ -116,15 +114,6 @@ export function startLoad(tabId, url, capturing) {
+   return st.loadId;
+ }
+ 
+-/**
+- * Whether the tab's current document was injected with log capture on, i.e. whether it
+- * was loaded after the grant. Shown in the dashboard so the user knows a reload is due.
+- * @param {number} tabId
+- */
+-export function isCapturing(tabId) {
+-  return !!states.get(tabId)?.capturing;
+-}
+-
+ /**
+  * @param {any[]} chunks
+  * @returns {string} 32-bit FNV-1a in hex
+diff --git a/src/background/utils/mcp.js b/src/background/utils/mcp.js
+index a09e7115..47b7fa0e 100644
+--- a/src/background/utils/mcp.js
++++ b/src/background/utils/mcp.js
+@@ -9,20 +9,17 @@ import {
+ } from './db';
+ import broadcast from './broadcast';
+ import { addOwnCommands, addPublicCommands } from './init';
+-import {
+-  grantTab, grantedUrl, hasGrant, listGrants, listGrantedUrls, loadGrants, revokeTab,
+-} from './mcp-grants';
+ import {
+   addReport, beginCall, clearExecution, dropExecutionTab, failCall, getHandlers, getResults,
+   registerHandlers, restoreDocument, settleCall, unregisterHandlers,
+ } from './mcp-execution';
+ import {
+   addLogs, clear as clearObserved, dropTab, getLogs, getScripts as getTabScripts,
+-  isCapturing, markFailed, reserveLoad, setActive,
++  markFailed, reserveLoad, setActive,
+ } from './mcp-observe';
+ import { aliveScripts, getDefaultCustom, parseMeta, removedScripts } from './script';
+ import storage, { S_CODE } from './storage';
+-import { getTabUrl, injectableRe, tabsOnRemoved } from './tabs';
++import { getTabUrl, tabsOnRemoved } from './tabs';
+ import { testScriptDetailed } from './tester';
+ 
+ /** Base of the connect URL: the server may print `/mcp_connect/` or the legacy `.html` */
+@@ -87,11 +84,15 @@ function stopRestoreAlarm() {
+   }
+ }
+ 
+-/** Whether an agent may read this tab: the server is up and the user granted the tab */
+-const isObserving = tabId => status === 'open' && hasGrant(tabId);
+-const getObservedTab = src => {
++/**
++ * The tab of a message coming from a content script. There is no per-tab permission to check: an
++ * agent sees every tab of the browser as soon as the bridge answers. What is left is the bridge
++ * itself, and a message that carries no tab at all.
++ */
++const getObservedTab = (src) => {
++  if (status !== 'open') throw new Error('The MCP bridge is not connected');
+   const tabId = src?.tab?.id;
+-  if (!isObserving(tabId)) throw new Error('Tab is not authorized for MCP');
++  if (tabId == null) throw new Error('The message carries no tab');
+   return tabId;
+ };
+ 
+@@ -118,76 +119,12 @@ addOwnCommands({
+     client = current = null;
+     status = 'idle';
+     forgetConnection();
+-    dropGrants();
+     clearObserved();
+     clearExecution();
+   },
+-  /** Open tabs and whether the agent may act on them, for the settings page */
+-  async McpGetTabs() {
+-    await loadGrants(); // a page allowed in an earlier session counts before this one reads it
+-    const tabs = await browser.tabs.query({});
+-    return tabs
+-    .filter(tab => injectableRe.test(getTabUrl(tab)))
+-    .map(({ id, title, url }) => ({
+-      tabId: id,
+-      title: title || '',
+-      url: url || '',
+-      // A tick the user set in an earlier session still counts: the permission is the page's,
+-      // and losing it on every restart made the agent start from nothing each time
+-      granted: hasGrant(id) || grantedUrl(url),
+-      capturing: isCapturing(id),
+-    }));
+-  },
+-  /** Only possible while an agent is connected, a grant is useless without one */
+-  McpGrantTab(tabId) {
+-    if (status !== 'open') return false;
+-    // The session grant goes in at once: the settings page and the first document of the tab
+-    // count on it being there when this call returns. The URL that makes it survive a restart is
+-    // looked up in the background, where waiting costs nothing.
+-    grantTab(tabId);
+-    rememberGrantUrl(tabId);
+-    return true;
+-  },
+-  McpRevokeTab(tabId) {
+-    revokeTab(tabId);
+-    rememberGrantUrl(tabId, true);
+-    dropTab(tabId);
+-    dropExecutionTab(tabId);
+-  },
+ });
+ 
+-/**
+- * Grants the open tabs whose page the user allowed earlier. Runs when a connection is attempted,
+- * so capture and calls work from the first document rather than from the first `tabs_list`.
+- */
+-async function adoptGrantedTabs() {
+-  try {
+-    await loadGrants();
+-    const allowed = listGrantedUrls();
+-    if (!allowed.length) return;
+-    for (const tab of await browser.tabs.query({})) {
+-      const url = getTabUrl(tab);
+-      if (allowed.includes(url)) grantTab(tab.id, url);
+-    }
+-  } catch {
+-    // A browser that refuses the query leaves the job to `tabs_list`
+-  }
+-}
+-
+-/**
+- * Forgets every session grant, since no agent can act on those tabs anymore. The pages the user
+- * ticked in the settings page stay allowed: that is their decision, not this connection's.
+- */
+-function dropGrants() {
+-  for (const tabId of listGrants()) {
+-    revokeTab(tabId);
+-    dropTab(tabId);
+-    dropExecutionTab(tabId);
+-  }
+-}
+-
+ tabsOnRemoved.addListener((tabId) => {
+-  revokeTab(tabId);
+   dropTab(tabId);
+   dropExecutionTab(tabId);
+ });
+@@ -228,7 +165,7 @@ addPublicCommands({
+   ScriptLog({ entries, dropped }, src) {
+     const tabId = src?.tab?.id;
+     if (tabId == null || !entries?.length && !dropped) return;
+-    if (!isObserving(tabId)) return;
++    if (status !== 'open') return;
+     // A script whose body threw reports it as a log entry, and that entry is also the record of
+     // the failure: `Run` was sent before the body ran, so nothing else would move the status.
+     for (const entry of entries) {
+@@ -260,9 +197,6 @@ function connect({ port, token }) {
+   current = { port };
+   // Remembered before the attempt: a bridge that is briefly down should still be retried later.
+   rememberConnection({ port, token });
+-  // The pages the user allowed in an earlier session become granted again the moment the agent is
+-  // back: a restart must not turn one approval into a question the agent has to ask over and over.
+-  adoptGrantedTabs();
+   client = createClient({
+     host: HOST,
+     port,
+@@ -278,7 +212,6 @@ function connect({ port, token }) {
+     // Observe pages from the moment a connection is attempted so a blip doesn't lose data
+     setActive(s === 'open' || s === 'connecting');
+     if (s === 'closed') {
+-      dropGrants();
+       clearObserved();
+       clearExecution();
+     }
+@@ -359,8 +292,9 @@ function registerTools(c) {
+   // Convert validation failures into protocol errors while keeping script failures
+   // as structured execution results (with a callId the caller can query).
+   const handleExecution = (name, fn) => c.handle(name, async (params) => {
+-    await getGrantedTab(params.tabId);
+-    try { return await fn(params); } catch (e) {
++    // Resolved once here, so a tool that names a page works without knowing our tab ids
++    const tab = await getCallTab(params);
++    try { return await fn({ ...params, tabId: tab.id }); } catch (e) {
+       throw new ToolCallError(e.code || ErrorCode.Internal, e.message || String(e));
+     }
+   });
+@@ -433,49 +367,26 @@ function registerTools(c) {
+     return { id };
+   });
+ 
+-  c.handle('tabs_list', async () => {
+-    // The saved list is read from storage, so the answer must not race the read: a tab whose page
+-    // the user allowed before would otherwise look ungranted until some later call warmed it up.
+-    await loadGrants();
+-    const tabs = [];
+-    // A page the user allowed in an earlier session answers here too, without asking again: the
+-    // grant is the URL's, and the open tab of that URL inherits it for this session.
+-    const allowed = listGrantedUrls();
+-    if (allowed.length) {
+-      for (const tab of await browser.tabs.query({})) {
+-        const url = getTabUrl(tab);
+-        if (allowed.includes(url)) {
+-          grantTab(tab.id, url);
+-          tabs.push({ tabId: tab.id, url, title: tab.title || '' });
+-        }
+-      }
+-    }
+-    for (const tabId of listGrants()) {
+-      if (tabs.some(t => t.tabId === tabId)) continue;
+-      const tab = await getTab(tabId);
+-      if (tab) tabs.push({ tabId, url: getTabUrl(tab), title: tab.title || '' });
+-      else revokeTab(tabId); // the tab is gone, its session grant died with it
+-    }
+-    return { tabs };
+-  });
+-
+-  c.handle('tab_scripts', async ({ tabId }) => {
+-    const tab = await getGrantedTab(tabId);
+-    const { loadId, url, scripts } = getTabScripts(tabId);
++  c.handle('tab_scripts', async (params) => {
++    const tab = await getCallTab(params);
++    const { loadId, url, scripts } = getTabScripts(tab.id);
+     return { url: url || getTabUrl(tab), loadId, scripts: scripts.map(toTabScript) };
+   });
+ 
+-  c.handle('tab_reload', async ({ tabId }) => {
+-    const tab = await getGrantedTab(tabId);
++  c.handle('tab_reload', async ({ tabId, tabUrl }) => {
++    const tab = await getCallTab({ tabId, tabUrl });
+     // Reserve the id of the document this reload will create, before it exists
+-    const loadId = reserveLoad(tabId);
+-    await browser.tabs.reload(tabId);
+-    return { tabId, url: getTabUrl(tab), loadId };
++    const loadId = reserveLoad(tab.id);
++    await browser.tabs.reload(tab.id);
++    // The answer names the tab the caller named: our own ids mean nothing outside this browser,
++    // and a host that numbers tabs its own way must not see them mixed in.
++    return { url: getTabUrl(tab), loadId, ...tabUrl ? { tabUrl } : { tabId: tab.id } };
+   });
+ 
+-  c.handle('script_logs', async ({ tabId, ...opts }) => {
+-    await requireGrant(tabId);
+-    return getLogs(tabId, opts);
++  c.handle('script_logs', async (params) => {
++    const tab = await getCallTab(params);
++    // `getLogs` reads only the keys it knows, so the tab arguments may stay in the object
++    return getLogs(tab.id, params);
+   });
+ 
+   c.handle('scripts_test_match', ({ code, url }) => {
+@@ -493,62 +404,49 @@ function registerTools(c) {
+   });
+ }
+ 
+-/** @returns {Promise<chrome.tabs.Tab>} */
+-async function getTab(tabId) {
+-  return browser.tabs.get(tabId).catch(() => null);
+-}
+-
+ /**
+- * The open tab with this id, taken from the list of tabs.
++ * The open tab a predicate accepts, taken from the list of tabs.
+  *
+  * `tabs.get` is the obvious call, but a host may answer it without the URL of the page (WebView2
+- * does), and a grant is remembered by that URL. The list carries it, so the list is what is used
+- * wherever the page matters.
++ * does), and the page is what a call names. The list carries it.
+  * @returns {Promise<?chrome.tabs.Tab>}
+  */
+-async function findTab(tabId) {
++async function findTab(matches) {
+   try {
+     const tabs = await browser.tabs.query({});
+-    return tabs.find(tab => tab.id === tabId) || null;
++    return tabs.find(matches) || null;
+   } catch {
+     return null;
+   }
+ }
+ 
+ /**
+- * Remembers (or forgets) the page a grant belongs to, so it outlives the browser session.
+- * @param {number} tabId
+- * @param {boolean} [revoke] drop the durable grant instead of adding it
+- */
+-async function rememberGrantUrl(tabId, revoke) {
+-  const tab = await findTab(tabId);
+-  const url = tab && getTabUrl(tab); // no tab list, no URL: the grant stays session-only
+-  if (revoke) revokeTab(tabId, url);
+-  else grantTab(tabId, url);
+-}
+-
+-/**
+- * Whether the agent may act on this tab, waking a durable grant if the page is one the user
+- * allowed before. A call that arrives before the agent listed its tabs must not be refused just
+- * because the session set was rebuilt by a browser restart.
+- * @throws {ToolCallError} when the page was never allowed
++ * The tab a tool call is about.
++ *
++ * The agent drives this extension through a host, and the host numbers tabs its own way:
++ * LiteBrowser's `list_tabs` says 1, 2, 3, while the engine hands the extension ids like
++ * 2087331115. The page is the only thing both sides agree on, so a call carries `tabUrl` and the
++ * tab is looked up by that exact URL. `tabId` is still accepted for a client that knows the
++ * extension's own ids, which is what a plain browser and the tests use.
++ *
++ * Two tabs showing the same page are the same page to us: the first match answers.
++ * @returns {Promise<chrome.tabs.Tab>}
++ * @throws {ToolCallError} when no open tab answers to that id or page
+  */
+-async function requireGrant(tabId) {
+-  if (hasGrant(tabId)) return;
+-  const tab = await findTab(tabId);
+-  const url = tab && getTabUrl(tab);
+-  if (url && grantedUrl(url)) {
+-    grantTab(tabId, url);
+-    return;
++async function getCallTab({ tabId, tabUrl } = {}) {
++  // The only permission there is: an agent exists only while the bridge answers
++  if (status !== 'open') throw new ToolCallError(ErrorCode.Denied, 'The MCP bridge is not connected');
++  if (typeof tabUrl === 'string' && tabUrl) {
++    const tab = await findTab(t => getTabUrl(t) === tabUrl);
++    if (!tab) throw new ToolCallError(ErrorCode.NotFound, `No open tab shows ${tabUrl}`);
++    return tab;
+   }
+-  throw new ToolCallError(ErrorCode.Denied, `Tab ${tabId} is not granted to the agent`);
+-}
+-
+-async function getGrantedTab(tabId) {
+-  await requireGrant(tabId);
+-  const tab = await getTab(tabId);
+-  if (!tab) throw new ToolCallError(ErrorCode.NotFound, `Tab ${tabId} not found`);
+-  return tab;
++  if (tabId != null) {
++    const tab = await findTab(t => t.id === tabId);
++    if (!tab) throw new ToolCallError(ErrorCode.NotFound, `Tab ${tabId} not found`);
++    return tab;
++  }
++  throw new ToolCallError(ErrorCode.InvalidParams, 'A tabId or a tabUrl is required');
+ }
+ 
+ /** Fills in what the injection record doesn't know, e.g. for a script that ran unrecorded */
+diff --git a/src/background/utils/preinject.js b/src/background/utils/preinject.js
+index 701a064e..8c34b1c7 100644
+--- a/src/background/utils/preinject.js
++++ b/src/background/utils/preinject.js
+@@ -22,7 +22,6 @@ import {
+ import { getFrameDocId, getFrameDocIdAsObj } from './tabs';
+ import { addValueOpener, reifyValueOpener } from './values';
+ import { addLogs, recordScripts, markFailed, markRun, startLoad, isActive } from './mcp-observe';
+-import { hasGrant } from './mcp-grants';
+ import { startDocument } from './mcp-execution';
+ 
+ addOwnCommands({
+@@ -59,7 +58,8 @@ addPublicCommands({
+     const { tab, [kFrameId]: frameId, [kTop]: isTop } = src;
+     const frameDoc = getFrameDocId(isTop, src[kDocumentId], frameId);
+     const tabId = tab.id;
+-    const mcp = isActive() && hasGrant(tabId) && startDocument(tabId, frameId);
++    // Every tab is the agent's while the bridge is connected: there is no per-tab permission
++    const mcp = isActive() && startDocument(tabId, frameId);
+     if (!url) url = src.url || tab.url;
+     clearFrameData(tabId, frameDoc);
+     let skip = skippedTabs[tabId];
+@@ -82,12 +82,9 @@ addPublicCommands({
+     const inject = bag[INJECT];
+     const scripts = inject[SCRIPTS];
+     const observing = isActive();
+-    const granted = observing && hasGrant(tabId);
+     // A top-level document is a new load for the MCP tools, even if no script matches it
+     if (observing && isTop) {
+-      // Capture is decided here and travels with the injection, so a grant made after
+-      // this document started needs a reload before its logs show up.
+-      startLoad(tabId, url, granted);
++      startLoad(tabId, url);
+     }
+     if (scripts) {
+       // The content script reports whether the host gave it an isolated world, so this triage runs
+@@ -111,8 +108,8 @@ addPublicCommands({
+       : { [INJECT_INTO]: 'off', ...inject };
+     // `inject` is a cached object, so the flag goes on a copy. The opt-in fast-forward
+     // path ignores this reply, and its data is cached per URL, so it can't carry a
+-    // per-tab grant — log capture needs a normal load.
+-    return granted ? { ...res, [kLogCapture]: true, mcp } : res;
++    // per-tab channel — log capture needs a normal load.
++    return mcp ? { ...res, [kLogCapture]: true, mcp } : res;
+   },
+   async InjectionFeedback({
+     [FORCE_CONTENT]: forceContent,
+diff --git a/src/options/views/tab-settings/vm-mcp.vue b/src/options/views/tab-settings/vm-mcp.vue
+index a16e96cb..eda85954 100644
+--- a/src/options/views/tab-settings/vm-mcp.vue
++++ b/src/options/views/tab-settings/vm-mcp.vue
+@@ -16,128 +16,35 @@
+     <p>
+       <a :href="GUIDE_URL" target="_blank" rel="noopener noreferrer" v-text="i18n('labelMcpGuide')" />
+     </p>
+-    <div v-if="connected" class="vm-mcp-grant">
+-      <div class="vm-mcp-head">
+-        <h4 v-text="i18n('labelMcpGrantTitle')" />
+-        <label v-if="tabs.length" class="vm-mcp-search">
+-          <Icon name="search" />
+-          <input v-model="query" type="search" />
+-        </label>
+-      </div>
+-      <div v-if="tabs.length" class="vm-mcp-tabs">
+-        <table>
+-          <thead>
+-            <tr>
+-              <th scope="col">
+-                <input
+-                  type="checkbox"
+-                  :checked="allGranted"
+-                  :indeterminate.prop="someGranted && !allGranted"
+-                  :disabled="!visibleTabs.length"
+-                  :title="i18n('labelMcpAll')"
+-                  :aria-label="i18n('labelMcpAll')"
+-                  @change="toggleAll($event.target.checked)"
+-                />
+-              </th>
+-              <th scope="col" v-text="i18n('labelMcpTabs')" />
+-              <th scope="col" />
+-            </tr>
+-          </thead>
+-          <tbody>
+-            <tr
+-              v-for="tab in visibleTabs"
+-              :key="tab.tabId"
+-              :data-granted="tab.granted ? 1 : 0"
+-              @click="toggle(tab.tabId, !tab.granted)"
+-            >
+-              <td>
+-                <input
+-                  type="checkbox"
+-                  :checked="tab.granted"
+-                  @click.stop
+-                  @change="toggle(tab.tabId, $event.target.checked)"
+-                />
+-              </td>
+-              <td class="ellipsis" :title="tab.url" v-text="tab.title || tab.url" />
+-              <td>
+-                <span
+-                  v-if="tab.capturing"
+-                  class="vm-mcp-dot"
+-                  :title="i18n('labelMcpCapturing')"
+-                />
+-              </td>
+-            </tr>
+-          </tbody>
+-        </table>
+-      </div>
+-      <p v-else v-text="i18n('labelMcpNoTabs')" />
+-    </div>
+   </section>
+ </template>
+ 
+ <script setup>
+-import { computed, onActivated, nextTick, reactive, ref } from 'vue';
++import { onActivated, nextTick, reactive, ref } from 'vue';
+ import { i18n, sendCmdDirectly } from '@/common';
+ import handlers from '@/common/handlers';
+-import Icon from '@/common/ui/icon';
+ 
+ const GUIDE_URL = 'https://violentmonkey.github.io/guide/ai-agent-access/';
+ const $el = ref();
+ const state = reactive({ status: 'idle', pending: null, port: null });
+-const tabs = ref([]);
+-const query = ref('');
+-const connected = computed(() => state.status === 'open');
+-const visibleTabs = computed(() => {
+-  const q = query.value.trim().toLowerCase();
+-  return q
+-    ? tabs.value.filter(tab => `${tab.title} ${tab.url}`.toLowerCase().includes(q))
+-    : tabs.value;
+-});
+-const grantedCount = computed(() => visibleTabs.value.filter(tab => tab.granted).length);
+-const allGranted = computed(() => grantedCount.value > 0 && grantedCount.value === visibleTabs.value.length);
+-const someGranted = computed(() => grantedCount.value > 0);
+ let scrolled = false;
+ 
+ async function refresh() {
+   Object.assign(state, await sendCmdDirectly('McpGetState'));
+ }
+ 
+-async function refreshTabs() {
+-  tabs.value = connected.value ? await sendCmdDirectly('McpGetTabs') : [];
+-}
+-
+ /** Pushed by the background when the connection status changes */
+ handlers.McpState = async (data) => {
+-  const { status } = state;
+   Object.assign(state, data);
+-  // Grants die with the connection, so the list follows the status
+-  if (state.status !== status) await refreshTabs();
+ };
+ 
+ async function run(cmd) {
+   await sendCmdDirectly(cmd);
+   await refresh();
+-  await refreshTabs();
+-}
+-
+-async function toggle(tabId, granted) {
+-  await sendCmdDirectly(granted ? 'McpGrantTab' : 'McpRevokeTab', tabId);
+-  await refreshTabs();
+-}
+-
+-/** The All box applies to what the filter is showing, not to hidden tabs */
+-async function toggleAll(granted) {
+-  const targets = visibleTabs.value.filter(tab => tab.granted !== granted);
+-  await Promise.all(targets.map(({ tabId }) => sendCmdDirectly(
+-    granted ? 'McpGrantTab' : 'McpRevokeTab', tabId,
+-  )));
+-  await refreshTabs();
+ }
+ 
+ onActivated(async () => {
+-  // Status first: the tab list is only fetched while connected
+   await refresh();
+-  await refreshTabs();
+   if (state.pending && !scrolled) {
+     scrolled = true;
+     await nextTick();
+@@ -162,111 +69,4 @@ onActivated(async () => {
+     background: #f002;
+   }
+ }
+-.vm-mcp h4 {
+-  font-size: .9rem;
+-  font-weight: 500;
+-}
+-/* The settings panel shrinks every child of a section to its content */
+-.vm-mcp-grant {
+-  width: 100%;
+-}
+-.vm-mcp-head {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  gap: .3em .5em;
+-  margin: .5em 0 .3em;
+-
+-  & > h4 {
+-    flex: 1 0 auto;
+-  }
+-}
+-.vm-mcp-search {
+-  position: relative;
+-  flex: 0 0 9em;
+-  display: flex;
+-  align-items: center;
+-
+-  & > .icon {
+-    position: absolute;
+-    left: .25em;
+-    /* decoration only: the click has to reach the field underneath */
+-    pointer-events: none;
+-    color: var(--fill-7);
+-  }
+-
+-  & > input {
+-    width: 100%;
+-    min-width: 0;
+-    height: 1.5rem;
+-    padding: 0 .3em 0 1.6em;
+-  }
+-}
+-.vm-mcp-tabs {
+-  max-height: 12em;
+-  overflow-y: auto;
+-  overscroll-behavior: contain;
+-  border: 1px solid var(--fill-4);
+-  border-radius: .25em;
+-  /* no padding: it would show above the sticky header */
+-
+-  & table {
+-    width: 100%;
+-    border-collapse: collapse;
+-  }
+-
+-  & th {
+-    position: sticky;
+-    top: 0;
+-    /* opaque and tinted, so rows scroll under it and it still reads as a header */
+-    background: var(--fill-1);
+-    border-bottom: 1px solid var(--fill-4);
+-    padding: .2em .4em;
+-    font-size: .85em;
+-    font-weight: 400;
+-    color: var(--fill-9);
+-    text-align: left;
+-  }
+-
+-  /* 1% = shrink to content, so the name column takes the rest */
+-  & th:first-child,
+-  & th:last-child {
+-    width: 1%;
+-  }
+-
+-  & td.ellipsis {
+-    /* auto layout: this is what lets the name column absorb the leftover width */
+-    max-width: 0;
+-  }
+-
+-  & tbody tr {
+-    cursor: pointer;
+-    color: var(--fill-9);
+-
+-    & > td {
+-      padding: .2em .4em;
+-    }
+-
+-    & > td:last-child {
+-      text-align: right;
+-    }
+-
+-    &:hover {
+-      background: var(--fill-2);
+-    }
+-
+-    &[data-granted="1"] {
+-      color: var(--fg);
+-    }
+-  }
+-}
+-/* A status marker, deliberately not an icon: it must not look clickable */
+-.vm-mcp-dot {
+-  display: inline-block;
+-  width: .5em;
+-  height: .5em;
+-  border-radius: 50%;
+-  background: currentColor;
+-  vertical-align: middle;
+-}
+ </style>
+diff --git a/test/background/mcp-grants.test.js b/test/background/mcp-grants.test.js
+deleted file mode 100644
+index 91cd7f8b..00000000
+--- a/test/background/mcp-grants.test.js
++++ /dev/null
+@@ -1,95 +0,0 @@
+-/**
+- * A grant the user gave must survive a browser restart. The session set of tab ids cannot do that:
+- * tab ids are new after a restart, so the durable part is keyed by the exact URL instead.
+- */
+-
+-/** Storage shared by every "worker" the test starts, standing in for the extension's own disk. */
+-let disk;
+-
+-beforeEach(() => {
+-  disk = {};
+-  global.chrome.storage.local.get = jest.fn(async key => ({ [key]: disk[key] }));
+-  global.chrome.storage.local.set = jest.fn(async items => Object.assign(disk, items));
+-});
+-
+-/** One worker: a fresh module registry, so nothing survives in memory between the calls. */
+-function newWorker() {
+-  let grants;
+-  jest.isolateModules(() => {
+-    grants = require('@/background/utils/mcp-grants');
+-  });
+-  return grants;
+-}
+-
+-describe('mcp grants', () => {
+-  test('a granted tab is allowed in this session', () => {
+-    const w = newWorker();
+-    w.grantTab(7, 'https://example.com/page');
+-    expect(w.hasGrant(7)).toBe(true);
+-    expect(w.grantedUrl('https://example.com/page')).toBe(true);
+-    w.revokeTab(7, 'https://example.com/page');
+-    expect(w.hasGrant(7)).toBe(false);
+-  });
+-
+-  test('the URL outlives the worker, the tab id does not', async () => {
+-    const before = newWorker();
+-    before.grantTab(7, 'https://example.com/page');
+-
+-    const after = newWorker();
+-    expect(after.hasGrant(7)).toBe(false); // a recycled id must not inherit anything
+-    await after.loadGrants();
+-    expect(after.grantedUrl('https://example.com/page')).toBe(true);
+-    after.grantTab(11, 'https://example.com/page');
+-    expect(after.hasGrant(11)).toBe(true);
+-  });
+-
+-  test('another page of the same site is a different permission', async () => {
+-    const before = newWorker();
+-    before.grantTab(7, 'https://example.com/page');
+-
+-    const after = newWorker();
+-    await after.loadGrants();
+-    expect(after.grantedUrl('https://example.com/other')).toBe(false);
+-    expect(after.grantedUrl('https://example.com.evil.test/page')).toBe(false);
+-    expect(after.grantedUrl('')).toBe(false);
+-    expect(after.grantedUrl(undefined)).toBe(false);
+-  });
+-
+-  test('revoking forgets the URL for the next session too', async () => {
+-    const before = newWorker();
+-    before.grantTab(7, 'https://example.com/page');
+-    before.revokeTab(7, 'https://example.com/page');
+-
+-    const after = newWorker();
+-    await after.loadGrants();
+-    expect(after.grantedUrl('https://example.com/page')).toBe(false);
+-    expect(after.listGrantedUrls()).toEqual([]);
+-  });
+-
+-  test('a tab id without a URL is session-only', async () => {
+-    const before = newWorker();
+-    before.grantTab(3);
+-    expect(before.listGrantedUrls()).toEqual([]);
+-
+-    const after = newWorker();
+-    await after.loadGrants();
+-    expect(after.grantedUrl('https://example.com/page')).toBe(false);
+-    expect(after.hasGrant(3)).toBe(false);
+-  });
+-
+-  test('a saved record that cannot be read grants nothing', async () => {
+-    global.chrome.storage.local.get = jest.fn(async () => {
+-      throw new Error('storage is gone');
+-    });
+-    const w = newWorker();
+-    await expect(w.loadGrants()).resolves.toBeUndefined();
+-    expect(w.grantedUrl('https://example.com/page')).toBe(false);
+-  });
+-
+-  test('a saved record of the wrong shape grants nothing', async () => {
+-    disk['mcp-grants'] = { urls: [null, 42, '', 'https://example.com/page'] };
+-    const w = newWorker();
+-    await w.loadGrants();
+-    expect(w.listGrantedUrls()).toEqual(['https://example.com/page']);
+-  });
+-});
+diff --git a/test/background/mcp-tools.test.js b/test/background/mcp-tools.test.js
+index 0e06cb81..0bffe893 100644
+--- a/test/background/mcp-tools.test.js
++++ b/test/background/mcp-tools.test.js
+@@ -64,13 +64,13 @@ beforeEach(() => {
+     id,
+     url: id === 8 ? 'https://example.com/not-allowed' : 'https://example.com/',
+   })));
++  browser.tabs.reload = jest.fn(async () => {});
+   browser.tabs.sendMessage = jest.fn(async (tabId, { data: { id, token: t, args } }) => {
+     commands.McpReturn({ id, callId: args.callId, token: t, json: JSON.stringify(args.params) }, sender);
+     return true;
+   });
+   requestMcpConnection('https://example.com/?port=5678&token=test');
+   commands.McpApprove();
+-  commands.McpGrantTab(7);
+   mcp = startDocument(7, 0);
+   ({ token } = mcp);
+   commands.McpRegister({ id: 1, token, handlers: [sum] }, sender);
+@@ -133,25 +133,46 @@ test('MV3 keeps the worker alive while a new call is pending', async () => {
+   expect(keepAlive).toHaveBeenCalledWith(expect.any(Promise));
+ });
+ 
+-test('authorization gates calls and reads, and revocation clears results', async () => {
+-  await expect(tools.script_call({ tabId: 8, scriptId: 1, handler: 'sum' })).rejects.toMatchObject({ code: 403 });
++test('a tab needs no permission while the bridge is open, and none exists after it closes', async () => {
++  // Tab 8 is a page nobody ever approved: approving is not a thing anymore, so it answers too
++  expect((await tools.script_results({ tabId: 8 })).entries).toEqual([]);
++  expect((await tools.script_results({ tabId: 9 })).entries).toEqual([]);
+   await call({});
+-  commands.McpRevokeTab(7);
++  expect((await tools.script_results({ tabId: 7 })).entries).toHaveLength(1);
++
++  // With the bridge closed there is no agent, so a call is refused instead of answered
++  commands.McpDisconnect();
+   await expect(tools.script_results({ tabId: 7 })).rejects.toMatchObject({ code: 403 });
+-  expect(() => commands.McpReport({ id: 1, token, json: '1' }, sender)).toThrow(/not authorized/);
+-  expect(() => commands.McpRegister({ id: 1, token, handlers: [sum] }, sender)).toThrow(/not authorized/);
+-  commands.McpGrantTab(7);
+-  expect((await tools.script_results({ tabId: 7 })).entries).toEqual([]);
+-});
+-
+-test('a tab showing a page the user allowed inherits the grant', async () => {
+-  // The durable URL is remembered in the background, a couple of microtasks after the tick
+-  await new Promise(resolve => setTimeout(resolve, 0));
+-  // Tab 7 was granted and its page is remembered; tab 9 shows that same page, so it is allowed
+-  // without another tick. Tab 8 shows another page and stays refused.
+-  expect((await tools.script_results({ tabId: 7 })).entries).toEqual([]);
+-  expect((await tools.script_results({ tabId: 9 })).entries).toEqual([]);
+-  await expect(tools.script_results({ tabId: 8 })).rejects.toMatchObject({ code: 403 });
++  expect(() => commands.McpReport({ id: 1, token, json: '1' }, sender)).toThrow(/not connected/);
++  expect(() => commands.McpRegister({ id: 1, token, handlers: [sum] }, sender)).toThrow(/not connected/);
++});
++
++test('the tab list is not a tool anymore', () => {
++  // An agent reads tabs from the browser it drives (`list_tabs`), never from the extension
++  expect(tools.tabs_list).toBeUndefined();
++});
++
++test("a call naming a page is resolved to the tab showing it", async () => {
++  // The host numbers tabs its own way and knows only the page, so `tabUrl` is what it sends
++  expect(await tools.tab_scripts({ tabUrl: 'https://example.com/not-allowed' }))
++  .toMatchObject({ url: 'https://example.com/not-allowed' });
++  expect((await tools.script_results({ tabUrl: 'https://example.com/' })).entries).toEqual([]);
++  await expect(tools.script_results({ tabUrl: 'https://example.com/nowhere' }))
++  .rejects.toMatchObject({ code: 404 });
++  await expect(tools.script_results({})).rejects.toMatchObject({ code: 400 });
++});
++
++test('two tabs on the same page answer as the first of them', async () => {
++  browser.tabs.query.mockResolvedValue([
++    { id: 7, url: 'https://example.com/' },
++    { id: 11, url: 'https://example.com/' },
++  ]);
++  const answer = await tools.tab_reload({ tabUrl: 'https://example.com/' });
++  expect(browser.tabs.reload).toHaveBeenCalledWith(7);
++  // Our own id is not echoed to a caller that speaks pages: it means nothing outside this browser
++  expect(answer).toMatchObject({ url: 'https://example.com/', tabUrl: 'https://example.com/' });
++  expect(answer).not.toHaveProperty('tabId');
++  expect(await tools.tab_reload({ tabId: 11 })).toMatchObject({ tabId: 11 });
+ });
+ 
+ test('a script whose body threw stops looking like a running one', async () => {
+@@ -172,7 +193,7 @@ test('delivery failures complete the call instead of hanging', async () => {
+   expect(result).toMatchObject({ status: 'failed', error: 'Receiving end does not exist' });
+ });
+ 
+-test('restored pages can be called and cannot revive revoked or inactive channels', async () => {
++test('restored pages can be called and cannot revive an inactive channel', async () => {
+   const data = { sessionId: mcp.sessionId, pageId: mcp.pageId, scripts: [{ id: 1, handlers: [sum] }] };
+   startDocument(7, 0);
+   expect(() => commands.McpRestoreDocument(data, { ...sender, documentLifecycle: 'cached' }))
+@@ -183,9 +204,11 @@ test('restored pages can be called and cannot revive revoked or inactive channel
+   expect(result).toMatchObject({ status: 'completed', value: 'restored' });
+   expect(() => commands.McpReport({ id: 1, token, json: '0' }, sender)).toThrow(/different document/);
+ 
+-  commands.McpRevokeTab(7);
+-  expect(() => commands.McpRestoreDocument(data, sender)).toThrow(/not authorized/);
+-  commands.McpGrantTab(7);
++  // Closing the bridge takes the page's channel with it, and a new pairing starts from nothing
++  commands.McpDisconnect();
++  expect(() => commands.McpRestoreDocument(data, sender)).toThrow(/not connected/);
++  requestMcpConnection('https://example.com/?port=5678&token=test');
++  commands.McpApprove();
+   startDocument(7, 0);
+   expect(() => commands.McpRestoreDocument(data, sender)).toThrow(/authorization changed/);
+ });
