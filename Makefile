@@ -78,6 +78,11 @@ clean:
 dist: build
 	@if not exist "$(DIST_DIR)" mkdir "$(DIST_DIR)"
 	copy "$(TARGET_DIR)\$(EXE_NAME)" "$(DIST_DIR)\LiteBrowser.exe" >nul
+# The release binary imports `WebView2Loader.dll` (cargo copies it into the target dir because
+# `webview2-com-sys` links the loader dynamically); without it next to the exe Windows refuses to
+# start the process with "WebView2Loader.dll not found", which is why the packaged build must
+# carry it. The debug build looked fine only because the DLL sat in `target\debug`.
+	@if exist "$(TARGET_DIR)\WebView2Loader.dll" copy "$(TARGET_DIR)\WebView2Loader.dll" "$(DIST_DIR)\WebView2Loader.dll" >nul
 	copy "README.md" "$(DIST_DIR)\README.md" >nul
 	powershell -Command "Compress-Archive -Path '$(DIST_DIR)\*' -DestinationPath '$(DIST_NAME).zip' -Force"
 	@echo Package created: $(DIST_NAME).zip
