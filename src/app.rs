@@ -3483,6 +3483,11 @@ impl App {
             if page_of(&self.tabs[idx].url) != Page::Web {
                 return Err("У этой вкладки нет страницы".into());
             }
+            // Asking for the page is activity, exactly like clicking the tab. Without this the
+            // idle clock keeps counting from before the discard, so the tab passes the
+            // `discard_after_mins` test again the moment its view exists and is thrown away a
+            // millisecond later: the tab can never come back and every MCP call on it fails.
+            self.tabs[idx].last_active_ms = self.now_ms();
             self.ensure_view(idx);
             return Err("Вкладка перезагружается — попробуйте ещё раз чуть позже".into());
         }
